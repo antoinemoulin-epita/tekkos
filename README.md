@@ -18,6 +18,16 @@ https://antoine.moulin.13h37.io
 
 Pile : Debian 13, Apache 2, PHP 8.4, MariaDB 11.8.
 
+## Connexion au VPS
+
+Connexion par clé SSH, sans mot de passe :
+
+```
+ssh root@antoine.moulin.13h37.io
+```
+
+Première fois : envoyer sa clé publique (`cat ~/.ssh/id_ed25519.pub`) à Antoine, qui l'ajoute sur le serveur.
+
 ## Premier test commun
 
 Envoyer une phrase au modèle d'embeddings, stocker le vecteur reçu, puis vérifier que le LLM répond correctement à une question portant sur cette phrase.
