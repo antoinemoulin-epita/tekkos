@@ -63,6 +63,9 @@ $hasQuestionError = $questionError !== null;
         <?php if ($chatError !== null) : ?>
             <div class="alert" data-variant="destructive" role="alert">
                 <p><?= e($chatError['message']) ?></p>
+                <?php if ($chatError['noCredits']) : ?>
+                    <p class="mt-3"><a href="/credits.php" class="btn min-h-11" data-more-credits>Plus de crédits</a></p>
+                <?php endif; ?>
             </div>
         <?php elseif ($result !== null) : ?>
             <?php $distanceText = $result['best_distance'] !== null ? format_distance($result['best_distance']) : null; ?>

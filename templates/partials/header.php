@@ -20,6 +20,7 @@ $links = $viewer === null
         ['page' => 'dashboard', 'href' => '/dashboard.php', 'label' => 'Tableau de bord'],
         ['page' => 'documents', 'href' => '/documents.php', 'label' => 'Documents'],
         ['page' => 'chat', 'href' => '/chat.php', 'label' => 'Assistant'],
+        ['page' => 'credits', 'href' => '/credits.php', 'label' => 'Crédits'],
         ['page' => 'profile', 'href' => '/profile.php', 'label' => 'Profil'],
     ];
 if (is_admin($viewer)) {

@@ -82,6 +82,16 @@ export function expireResetLink(email) {
   );
 }
 
+/**
+ * Vide les compteurs du limiteur de débit (storage/ratelimit/ dans le conteneur) : chaque test part de zéro,
+ * sinon les e-mails et les échecs des tests précédents (même IP) finiraient par atteindre les limites.
+ */
+export function clearRateLimits() {
+  execFileSync('docker', [...COMPOSE, 'web', 'sh', '-c', 'rm -rf storage/ratelimit/*'], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+}
+
 /** Supprime des comptes jetables (seulement des adresses @tekkos.test). */
 export function deleteAccounts(emails) {
   for (const email of emails) {
@@ -149,4 +159,44 @@ export async function postForm(request, formPath, postPath, fields) {
   const csrf = html.match(/name="_csrf" value="([a-f0-9]{64})"/)?.[1];
   if (!csrf) throw new Error(`jeton CSRF absent de ${formPath}`);
   return request.post(postPath, { form: { _csrf: csrf, ...fields }, maxRedirects: 0 });
+}
+
+/** Noms des fichiers stockés des documents d'un compte (lecture de test, pour vérifier le disque ensuite). */
+export function storedFilesOf(email) {
+  const out = runPhp(
+    '$s = db()->prepare("SELECT d.filename FROM documents d JOIN users u ON u.id = d.user_id WHERE u.email = ?"); $s->execute([$argv[1]]); echo implode("\\n", $s->fetchAll(PDO::FETCH_COLUMN));',
+    [email],
+  );
+  return out.split('\n').filter((name) => name !== '');
+}
+
+/** Vrai si storage/<nom> existe dans le conteneur (nom simple uniquement). */
+export function storageHas(name) {
+  if (!/^[A-Za-z0-9._-]+$/.test(name) || name.includes('..')) throw new Error(`nom refusé : ${name}`);
+  const out = runPhp('echo is_file("storage/" . $argv[1]) ? "1" : "0";', [name]);
+  return out.trim() === '1';
+}
+
+/** Vrai si un compte existe pour cette adresse. */
+export function accountExists(email) {
+  const out = runPhp(
+    '$s = db()->prepare("SELECT COUNT(*) FROM users WHERE email = ?"); $s->execute([$argv[1]]); echo $s->fetchColumn();',
+    [email],
+  );
+  return out.trim() === '1';
+}
+
+/** Identifiant d'un compte (chaîne vide s'il n'existe pas). */
+export function userIdOf(email) {
+  const out = runPhp(
+    '$s = db()->prepare("SELECT id FROM users WHERE email = ?"); $s->execute([$argv[1]]); echo $s->fetchColumn();',
+    [email],
+  );
+  return out.trim();
+}
+
+/** Débordement horizontal de la page en pixels (0 ou moins : aucun défilement horizontal). */
+export function horizontalOverflow(page) {
+  // Expression évaluée dans le navigateur (chaîne : ce fichier tourne sous Node, sans globales du navigateur).
+  return page.evaluate('document.documentElement.scrollWidth - window.innerWidth');
 }

@@ -222,6 +222,8 @@ function list_offers(): array
 function purchase_offer(int $userId, string $offerId, array $billing): array
 // ['purchase_id' => int, 'credits_added' => int] ; RuntimeException offre_inconnue | paiement_refuse | facturation_incomplete
 function list_purchases(int $userId): array
+// [PROPOSÉ par A, 17/12] lignes plus récentes d'abord : ['id', 'created_at', 'type' => 'pack'|'subscription', 'label',
+//   'credits', 'amount' (ou 'price_ttc'), 'currency', 'invoice_number'] ; A tolère l'absence de label, currency et invoice_number
 function get_invoice_file(int $userId, int $purchaseId, string $format): ?array   // 'pdf' | 'xml'
 // ['path', 'mime_type', 'download_name'] ou null
 ```
@@ -240,6 +242,10 @@ function admin_stats(): array            // utilisateurs, documents, passages, r
 function admin_costs(array $filters): array   // par utilisateur, par modèle, par période ; pagination
 function admin_logs(array $filters): array    // filtres : utilisateur, action, période ; pagination
 ```
+Format attendu par les pages de A [PROPOSÉ par A, 17/12] :
+- `admin_stats()` : `['users' => int, 'documents' => int, 'chunks' => int, 'ai_requests' => int, 'cost_total' => float, 'per_day' => [['day' => 'Y-m-d', 'ai_requests' => int, 'cost' => float], ...]]`.
+- `$filters` (validés par A en liste blanche avant l'appel) : `user_id` (?int), `from` et `to` (?'Y-m-d', bornes incluses), `limit` (20), `offset` (int) ; plus `model` (?string) et `group` (`user`|`model`|`day`) pour `admin_costs()`, `action` (?string, une action de C-03) pour `admin_logs()`.
+- Retour de `admin_costs()` et `admin_logs()` : `['rows' => [...], 'total' => int]` (une simple liste est tolérée, sans nombre de pages). Lignes de coûts : `day`, `email`, `model`, `requests`, `tokens_in`, `tokens_out`, `cost` (selon le regroupement) ; lignes de journal : `created_at`, `user_id`, `email`, `action`, `ip`, plus récentes d'abord.
 
 ### C-05 Statut des fournisseurs et panne simulée (palier 4, optionnel)
 ```php
@@ -404,3 +410,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | §4 : `/galaxy_data.php` renvoie aussi `stars_available` et répond 401 en JSON sans session |
 | 17/12/2026 | A | Nouvelle demande R-B-14 : `get_document()` et `chunk_count` dans `list_documents()` |
 | 17/12/2026 | A | Nouvelle demande R-B-15 (relecture sécurité) : taille du DOCX décompressé, `revoke_all_api_tokens()` |
+| 17/12/2026 | A | C-02 et C-04 : formats de retour attendus par les pages crédits, achats et administration (03d) ; statut inchangé : aucune fonction de C-02, C-03, C-04, R-B-06 (partie administration) ni R-B-07 n'existe encore dans le code |
