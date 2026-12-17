@@ -9,6 +9,11 @@
  * @var string|null $uploadError message humain de l'échec du dépôt
  * @var array<string, string> $fieldErrors erreurs par champ (title, description)
  * @var array{title: string, description: string} $old valeurs saisies
+ *
+ * Avec JS (front/src/ui/upload.js), le formulaire part par XHR vers /upload.php : barre de progression
+ * [data-upload-status], dépôt par glisser-déposer sur la fenêtre ([data-drop-overlay]), puis la liste
+ * [data-documents-section] est remplacée par celle de /documents.php, sans rechargement.
+ * hx-boost="false" sur le formulaire : sans le module, c'est un POST classique.
  */
 
 $hasUploadError = $uploadError !== null;
@@ -32,7 +37,7 @@ $count = count($documents);
                 </div>
             <?php endif; ?>
 
-            <form method="post" action="/documents.php" enctype="multipart/form-data" class="grid gap-6">
+            <form method="post" action="/documents.php" enctype="multipart/form-data" class="grid gap-6" data-upload-form hx-boost="false">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="upload">
                 <input type="hidden" name="MAX_FILE_SIZE" value="<?= e(DOC_MAX_BYTES) ?>">
@@ -41,19 +46,28 @@ $count = count($documents);
                     <input type="file" id="file" name="file" class="input min-h-11" required
                         accept=".txt,.pdf,.docx,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                         aria-describedby="file-help<?= $hasUploadError ? ' upload-error' : '' ?>"<?= $hasUploadError ? ' aria-invalid="true"' : '' ?>>
-                    <p id="file-help" class="text-sm text-dim">Les PDF scannés (images sans texte) ne sont pas pris en charge.</p>
+                    <p id="file-help" class="text-sm text-dim">Les PDF scannés (images sans texte) ne sont pas pris en charge.<span class="hidden [.js_&]:inline"> Vous pouvez aussi glisser le fichier sur la page.</span></p>
                 </div>
                 <div class="grid gap-6 md:grid-cols-2">
                     <?= partial('doc-fields', ['old' => $old, 'fieldErrors' => $fieldErrors, 'idPrefix' => 'upload-', 'titleRequired' => false]) ?>
                 </div>
-                <div>
-                    <button type="submit" class="btn w-full sm:w-auto" data-size="lg">Déposer le document</button>
+                <div class="grid gap-2" data-upload-status hidden>
+                    <div class="flex items-center justify-between gap-2 text-sm">
+                        <label for="upload-progress" data-upload-label>Envoi du fichier</label>
+                        <span class="tabular text-dim" data-upload-percent></span>
+                    </div>
+                    <progress id="upload-progress" class="upload-progress" max="100" data-upload-progress></progress>
                 </div>
+                <div class="flex flex-col gap-2 sm:flex-row">
+                    <button type="submit" class="btn w-full sm:w-auto" data-size="lg">Déposer le document</button>
+                    <button type="button" class="btn w-full sm:w-auto" data-size="lg" data-variant="outline" data-upload-cancel hidden>Annuler l'envoi</button>
+                </div>
+                <p class="sr-only" aria-live="polite" data-upload-live></p>
             </form>
         </section>
     </section>
 
-    <section class="grid grid-cols-1 gap-4" aria-labelledby="list-heading">
+    <section class="grid grid-cols-1 gap-4" aria-labelledby="list-heading" data-documents-section>
         <h2 id="list-heading" class="text-3xl">
             Documents déposés <span class="font-sans text-base text-dim">(<?= e($count) ?>)</span>
         </h2>
@@ -97,4 +111,11 @@ $count = count($documents);
             </ul>
         <?php endif; ?>
     </section>
+
+    <div class="drop-overlay" data-drop-overlay hidden aria-hidden="true">
+        <div class="drop-overlay-card">
+            <p class="font-display text-3xl">Déposez le fichier ici</p>
+            <p class="text-dim">TXT, PDF (texte) ou DOCX, 10 Mo au plus. Échap pour annuler.</p>
+        </div>
+    </div>
 </section>

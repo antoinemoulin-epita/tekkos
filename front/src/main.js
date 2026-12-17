@@ -9,6 +9,9 @@ import { csrfToken } from './bridge/csrf.js';
 import { initPages } from './bridge/pages.js';
 import { initNav } from './ui/nav.js';
 import { initCopy } from './ui/copy.js';
+// Contrôleurs de page (registerPage à l'import) : chat (flux, cadran, panneau de source) et documents (dépôt XHR).
+import './ui/chat.js';
+import './ui/upload.js';
 // Importé avant initPages() : enregistre aussi le contrôleur de la page fx-lab.
 import { startWorld } from './boot/world-loader.js';
 
