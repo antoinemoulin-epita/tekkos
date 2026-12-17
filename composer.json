@@ -1,5 +1,6 @@
 {
     "require": {
-        "smalot/pdfparser": "^2.15"
+        "smalot/pdfparser": "^2.15",
+        "phpmailer/phpmailer": "^7.5"
     }
 }
