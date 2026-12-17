@@ -19,13 +19,13 @@ Ordre d'exécution confirmé (THE_PLAN §12) : 02, 03a, 03b (H1 à H5) ; 04 ; 03
 | P0-03 | Socle PHP A, outillage front, gabarit, styles | 0 | H5 | P0-02 | fait | 2 h | 03a |
 | P0-04 | Connexion, déconnexion, limitation des tentatives | 0 | H5 | P0-03 ; R-B-08, C-03 (replis) | en cours | 1 h | 03a |
 | P0-05 | Comptes de test Alice et Bruno vérifiés, compte admin, `bin/create-user.php` | 0 | H1 | P0-03 | fait (local ; à refaire sur la prod) | 0,5 h | 03a |
-| P0-06 | Documents : liste, dépôt (TXT puis PDF et DOCX), édition, suppression | 0 | H5 puis H9 | P0-03 ; R-B-01, R-B-02 (replis) | à faire | 1,5 h | 03b |
-| P0-07 | Chat de base (sans streaming) : réponse, sources, « introuvable », erreurs | 0 | H5 | P0-06 ; C-01 (repli) | à faire | 1 h | 03b |
-| P0-08 | Inscription et validation par e-mail | 0 | H9 | P0-04 ; R-B-08 | à faire | 1 h | 03c |
-| P0-09 | Mot de passe oublié et réinitialisation | 0 | H9 | P0-08 ; R-B-12 | à faire | 1 h | 03c |
-| P0-10 | Profil : identité, changement d'e-mail (revalidation), changement de mot de passe | 0 | H9 | P0-08 ; R-B-08 | à faire | 1 h | 03c |
-| P0-11 | Jetons API : créer (affiché une fois), lister, révoquer | 0 | H12 | P0-03 ; R-B-06 | à faire | 1 h | 03c |
-| P0-12 | Droits sur chaque action : suite de tests Alice contre Bruno | 0 | H9 | P0-06, P0-07 | à faire | 1 h | 03c |
+| P0-06 | Documents : liste, dépôt (TXT puis PDF et DOCX), édition, suppression | 0 | H5 puis H9 | P0-03 ; R-B-01, R-B-02 (replis) | en cours (repli upload_provisoire tant que R-B-02 manque ; nombre de passages en attente de R-B-14) | 1,5 h | 03b |
+| P0-07 | Chat de base (sans streaming) : réponse, sources, « introuvable », erreurs | 0 | H5 | P0-06 ; C-01 (repli) | en cours (repli search_question tant que C-01 manque) | 1 h | 03b |
+| P0-08 | Inscription et validation par e-mail | 0 | H9 | P0-04 ; R-B-08 | fait (expiration du lien dès que R-B-08 existe) | 1 h | 03c |
+| P0-09 | Mot de passe oublié et réinitialisation | 0 | H9 | P0-08 ; R-B-12 | fait (fermeture des autres sessions dès que R-B-12 existe) | 1 h | 03c |
+| P0-10 | Profil : identité, changement d'e-mail (revalidation), changement de mot de passe | 0 | H9 | P0-08 ; R-B-08 | en cours (changement d'e-mail prêt, attend pending_email de R-B-08) | 1 h | 03c |
+| P0-11 | Jetons API : créer (affiché une fois), lister, révoquer | 0 | H12 | P0-03 ; R-B-06 | en cours (création faite ; liste et révocation attendent R-B-06) | 1 h | 03c |
+| P0-12 | Droits sur chaque action : suite de tests Alice contre Bruno | 0 | H9 | P0-06, P0-07 | fait (droits.spec.js et droits-documents.spec.js verts) | 1 h | 03c |
 | P0-13 | Crédits, offres, achat simulé, historique, factures PDF et XML | 0 | H12 | C-02, C-09 | à faire | 1,5 h | 03d |
 | P0-14 | Administration : utilisateurs, documents, statistiques, coûts IA, journaux | 0 | H12 | R-B-06, R-B-07, C-04, C-09 | à faire | 2 h | 03d |
 | P0-15 | Pages d'erreur 403, 404, 419, 429, 500 et messages humains | 0 | H5 puis H15 | P0-03 | en cours | 0,5 h | 03a, 03e |

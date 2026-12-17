@@ -139,6 +139,14 @@ function get_chunk_coords(int $userId): array   // [['chunk_id', 'x', 'y', 'z'],
 2. `ingest_document()` : en cas d'échec, ne rien laisser à moitié écrit (c'est déjà le cas pour la base) et documenter que l'appelant supprime le fichier stocké.
 3. `api_user()` refuse aussi les comptes non validés (`is_verified = 1`), comme le fait le web.
 
+**R-B-14 Un document et son nombre de passages** (priorité moyenne, H9)
+```php
+/** Un document de l'utilisateur, ou null s'il n'existe pas ou n'est pas à lui. */
+function get_document(int $userId, int $docId): ?array
+// ['id', 'title', 'description', 'filename', 'mime_type', 'created_at', 'chunk_count']
+```
+Et la colonne `chunk_count` dans chaque ligne de `list_documents()` (même requête, `LEFT JOIN` et `COUNT`). Pourquoi : la page Documents affiche le nombre de passages (P0-06) et A cherche aujourd'hui un document en parcourant toute la liste. Repli A : recherche dans `list_documents()`, nombre de passages non affiché.
+
 ---
 
 ## 3. Fonctions de C utilisées par A [PROPOSÉ]
@@ -390,3 +398,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | Version 1 : fonctions existantes de B relevées, propositions R-B-01 à R-B-10 et C-01 à C-07 |
 | 17/12/2026 | A | Corrections issues de la comparaison avec le code de B (`docs/architecture/ECARTS-CODE.md`, partie 4) : `embed()` ajoutée en 2.1 ; erreurs de `ingest_document()` et `search_question()` complétées ; R-B-08 : `password_changed_at` et index uniques sur les jetons ; C-01 : origine de `mime_type` (nouvelle demande R-B-11) ; C-03 : valeur de `logs.ip` en ligne de commande ; §9 : A n'écrit jamais `users.credits`. Nouvelles demandes : R-B-11 à R-B-13 (B), C-08 à C-10 (C), voir `docs/requests/INDEX.md` |
 | 17/12/2026 | A | §4 : `/galaxy_data.php` renvoie aussi `stars_available` et répond 401 en JSON sans session |
+| 17/12/2026 | A | Nouvelle demande R-B-14 : `get_document()` et `chunk_count` dans `list_documents()` |
