@@ -23,6 +23,8 @@ export default defineConfig(({ command }) => ({
     outDir: 'public/build',
     emptyOutDir: true,
     manifest: true,
+    // Aucun fichier intégré en data: (polices comprises) : la CSP stricte n'autorise que 'self'.
+    assetsInlineLimit: 0,
     target: 'es2022',
   },
 }));

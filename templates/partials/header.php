@@ -1,0 +1,55 @@
+<?php
+/**
+ * En-tête : nom du site, navigation, menu mobile.
+ *
+ * Sans JS, la liste #nav-menu reste visible à toutes les largeurs (navigation utilisable).
+ * Avec JS (classe .js sur <html>, posée par main.js), le bouton [data-nav-toggle] apparaît sous 768 px
+ * et front/src/ui/nav.js bascule l'attribut hidden de #nav-menu.
+ *
+ * @var array|null $viewer
+ * @var string $page
+ */
+
+$links = $viewer === null
+    ? [
+        ['page' => 'home', 'href' => '/', 'label' => 'Accueil'],
+        ['page' => 'login', 'href' => '/login.php', 'label' => 'Connexion'],
+    ]
+    : [
+        ['page' => 'dashboard', 'href' => '/dashboard.php', 'label' => 'Tableau de bord'],
+        ['page' => 'documents', 'href' => '/documents.php', 'label' => 'Documents'],
+        ['page' => 'chat', 'href' => '/chat.php', 'label' => 'Assistant'],
+        ['page' => 'profile', 'href' => '/profile.php', 'label' => 'Profil'],
+    ];
+if (is_admin($viewer)) {
+    $links[] = ['page' => 'admin', 'href' => '/admin/', 'label' => 'Administration'];
+}
+$linkClass = 'flex min-h-11 items-center rounded-md px-3 text-sm text-dim transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink';
+?>
+<header class="border-b border-line bg-surface/80">
+    <div class="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+        <a href="<?= $viewer === null ? '/' : '/dashboard.php' ?>" class="flex min-h-11 items-center font-display text-2xl text-ink">Tekkos</a>
+
+        <button type="button" class="btn hidden max-md:[.js_&]:inline-flex" data-variant="ghost" data-nav-toggle aria-expanded="false" aria-controls="nav-menu">
+            Menu
+        </button>
+
+        <nav aria-label="Navigation principale" class="w-full md:w-auto">
+            <ul id="nav-menu" class="flex flex-col gap-1 md:flex-row md:items-center">
+                <?php foreach ($links as $link) : ?>
+                    <li>
+                        <a href="<?= e($link['href']) ?>" class="<?= e($linkClass) ?>"<?= $link['page'] === $page ? ' aria-current="page"' : '' ?>><?= e($link['label']) ?></a>
+                    </li>
+                <?php endforeach; ?>
+                <?php if ($viewer !== null) : ?>
+                    <li>
+                        <form method="post" action="/logout.php" class="m-0">
+                            <?= csrf_field() ?>
+                            <button type="submit" class="btn min-h-11 w-full md:w-auto" data-variant="outline">Déconnexion</button>
+                        </form>
+                    </li>
+                <?php endif; ?>
+            </ul>
+        </nav>
+    </div>
+</header>
