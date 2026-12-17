@@ -11,3 +11,4 @@
 | 17/12/2026 | C (Isa) | Colonnes de quota, abonnement, coûts IA et factures | C-09 | haute | ouverte | `2026-12-17-C-schema-credits-et-ia.md` |
 | 17/12/2026 | C (Isa) | Compteur d'événements récents du journal | C-10 | basse | ouverte | `2026-12-17-C-limitation-tentatives.md` |
 | 17/12/2026 | B (Anna) | Un document et son nombre de passages | R-B-14 | moyenne | ouverte | `2026-12-17-B-document-et-passages.md` |
+| 17/12/2026 | B (Anna) | Bombe zip DOCX et révocation des jetons à la réinitialisation | R-B-15 | moyenne | ouverte | `2026-12-17-B-securite.md` |

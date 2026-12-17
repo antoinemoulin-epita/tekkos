@@ -147,6 +147,10 @@ function get_document(int $userId, int $docId): ?array
 ```
 Et la colonne `chunk_count` dans chaque ligne de `list_documents()` (même requête, `LEFT JOIN` et `COUNT`). Pourquoi : la page Documents affiche le nombre de passages (P0-06) et A cherche aujourd'hui un document en parcourant toute la liste. Repli A : recherche dans `list_documents()`, nombre de passages non affiché.
 
+**R-B-15 Sécurité de l'extraction et des jetons** (priorité moyenne, H12)
+1. `extract_docx()` refuse un `word/document.xml` de plus de 20 Mo décompressé (`docx_illisible`), contrôlé par `ZipArchive::statName()` avant la lecture.
+2. `function revoke_all_api_tokens(int $userId): int` : supprime tous les jetons de l'utilisateur ; A l'appelle après une réinitialisation ou un changement de mot de passe.
+
 ---
 
 ## 3. Fonctions de C utilisées par A [PROPOSÉ]
@@ -399,3 +403,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | Corrections issues de la comparaison avec le code de B (`docs/architecture/ECARTS-CODE.md`, partie 4) : `embed()` ajoutée en 2.1 ; erreurs de `ingest_document()` et `search_question()` complétées ; R-B-08 : `password_changed_at` et index uniques sur les jetons ; C-01 : origine de `mime_type` (nouvelle demande R-B-11) ; C-03 : valeur de `logs.ip` en ligne de commande ; §9 : A n'écrit jamais `users.credits`. Nouvelles demandes : R-B-11 à R-B-13 (B), C-08 à C-10 (C), voir `docs/requests/INDEX.md` |
 | 17/12/2026 | A | §4 : `/galaxy_data.php` renvoie aussi `stars_available` et répond 401 en JSON sans session |
 | 17/12/2026 | A | Nouvelle demande R-B-14 : `get_document()` et `chunk_count` dans `list_documents()` |
+| 17/12/2026 | A | Nouvelle demande R-B-15 (relecture sécurité) : taille du DOCX décompressé, `revoke_all_api_tokens()` |
