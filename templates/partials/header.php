@@ -14,6 +14,7 @@ $links = $viewer === null
     ? [
         ['page' => 'home', 'href' => '/', 'label' => 'Accueil'],
         ['page' => 'login', 'href' => '/login.php', 'label' => 'Connexion'],
+        ['page' => 'register', 'href' => '/register.php', 'label' => 'Créer un compte'],
     ]
     : [
         ['page' => 'dashboard', 'href' => '/dashboard.php', 'label' => 'Tableau de bord'],

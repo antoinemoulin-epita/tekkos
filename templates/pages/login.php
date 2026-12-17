@@ -40,5 +40,9 @@ $hasError = $formError !== null;
                 <button type="submit" class="btn w-full" data-size="lg">Se connecter</button>
             </form>
         </section>
+        <footer class="flex flex-col items-start gap-2 text-sm">
+            <a href="/forgot.php" class="inline-flex min-h-11 items-center underline underline-offset-4">Mot de passe oublié ?</a>
+            <p class="text-dim">Pas encore de compte ? <a href="/register.php" class="underline underline-offset-4">Créer un compte</a></p>
+        </footer>
     </div>
 </section>

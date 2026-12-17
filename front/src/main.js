@@ -8,6 +8,7 @@ import htmx from 'htmx.org';
 import { csrfToken } from './bridge/csrf.js';
 import { initPages } from './bridge/pages.js';
 import { initNav } from './ui/nav.js';
+import { initCopy } from './ui/copy.js';
 
 document.documentElement.classList.add('js');
 window.htmx = htmx;
@@ -19,4 +20,5 @@ document.addEventListener('htmx:configRequest', (event) => {
 });
 
 initNav();
+initCopy();
 initPages();

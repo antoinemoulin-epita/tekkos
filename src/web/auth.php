@@ -22,7 +22,8 @@ const LOGIN_PASSWORD_MAX_BYTES = 1024;
 
 /**
  * Utilisateur connecté (relu en base à chaque requête), ou null.
- * Un compte supprimé ou désactivé entre deux requêtes perd sa session ici.
+ * Un compte supprimé, désactivé ou dont le mot de passe a changé ailleurs (réinitialisation)
+ * entre deux requêtes perd sa session ici.
  */
 function current_user(): ?array
 {
@@ -33,7 +34,7 @@ function current_user(): ?array
     }
     if (!array_key_exists($id, $cache)) {
         $row = find_user_by_id($id);
-        $cache[$id] = ($row !== null && (bool) $row['is_active'] && (bool) $row['is_verified']) ? public_user($row) : null;
+        $cache[$id] = ($row !== null && session_still_valid_for($row)) ? public_user($row) : null;
     }
     if ($cache[$id] === null) {
         session_reset_all();
@@ -41,6 +42,24 @@ function current_user(): ?array
     }
 
     return $cache[$id];
+}
+
+/**
+ * Vrai si la session peut rester ouverte pour ce compte : actif, validé, et mot de passe inchangé
+ * depuis la connexion (si la colonne password_changed_at existe, demande R-B-12).
+ * Sans cette colonne, seule la session qui change le mot de passe est régénérée.
+ */
+function session_still_valid_for(array $row): bool
+{
+    if (!(bool) $row['is_active'] || !(bool) $row['is_verified']) {
+        return false;
+    }
+    if (!array_key_exists('password_changed_at', $row)) {
+        return true;
+    }
+    $stamp = $_SESSION['pwd_stamp'] ?? '';
+
+    return is_string($stamp) && hash_equals(user_password_stamp($row), $stamp);
 }
 
 /** Comme current_user(), mais renvoie null au lieu de lever une exception (base hors service). */
@@ -149,6 +168,7 @@ function login(array $user): void
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
     $_SESSION['login_at'] = time();
+    $_SESSION['pwd_stamp'] = user_password_stamp($user);
     touch_last_login((int) $user['id']);
 }
 

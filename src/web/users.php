@@ -12,8 +12,8 @@ require_once __DIR__ . '/../db.php';
 /** Colonnes toujours présentes (sql/schema.sql d'Anna). */
 const USER_BASE_COLUMNS = ['id', 'email', 'password_hash', 'first_name', 'last_name', 'role', 'is_verified', 'is_active', 'credits', 'created_at'];
 
-/** Colonnes demandées à Anna (R-B-08), lues seulement si elles existent. */
-const USER_OPTIONAL_COLUMNS = ['failed_logins', 'locked_until', 'last_login_at'];
+/** Colonnes demandées à Anna (R-B-08, R-B-12), lues seulement si elles existent. */
+const USER_OPTIONAL_COLUMNS = ['failed_logins', 'locked_until', 'last_login_at', 'pending_email', 'password_changed_at'];
 
 /**
  * Noms des colonnes réelles de users, lus une fois par requête dans INFORMATION_SCHEMA.
@@ -76,6 +76,25 @@ function update_password_hash(int $userId, string $hash): void
 {
     $stmt = db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
     $stmt->execute([$hash, $userId]);
+}
+
+/** Modifie le prénom et le nom (valeurs déjà validées par validate_text). */
+function update_user_names(int $userId, string $firstName, string $lastName): void
+{
+    $stmt = db()->prepare('UPDATE users SET first_name = ?, last_name = ? WHERE id = ?');
+    $stmt->execute([$firstName, $lastName, $userId]);
+}
+
+/**
+ * Empreinte du dernier changement de mot de passe (valeur de password_changed_at, ou chaîne vide).
+ * Gardée en session à la connexion : si elle change en base, les autres sessions sont fermées
+ * (voir current_user). On compare des chaînes, pas des heures : aucun souci de fuseau entre PHP et MariaDB.
+ */
+function user_password_stamp(array $user): string
+{
+    $value = $user['password_changed_at'] ?? null;
+
+    return $value === null ? '' : (string) $value;
 }
 
 /** Note l'heure de la dernière connexion (si la colonne last_login_at existe). */
