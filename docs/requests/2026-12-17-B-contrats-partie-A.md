@@ -31,7 +31,8 @@ Brancher les pages de A (dépôt, liste, galaxie, sources, administration, jeton
 - sans `handle_upload()` : le dépôt web reste désactivé en prod (seulement en local) ;
 - sans `list_chunk_refs()` : constellations vides, annoncées comme telles ; M4 sans compteur de passages ;
 - sans `get_chunk()` / `get_document_file()` : la source s'affiche à partir de l'extrait reçu dans la réponse, sans page PDF ;
-- sans fonctions admin : pages admin des documents en lecture seule.
+- sans fonctions admin : pages admin des documents en lecture seule ;
+- sans les colonnes `failed_logins` et `locked_until` de R-B-08 : limitation des tentatives de connexion par un compteur en session seulement (contournable en jetant le cookie). Le code de A détecte les colonnes dans `INFORMATION_SCHEMA` et les utilise dès qu'elles existent, sans autre modification.
 
 ## Critères d'acceptation
 - signatures et retours conformes au contrat (ou contrat mis à jour d'un commun accord) ;
