@@ -34,6 +34,7 @@ const ADMIN_PAGES = [
   '/admin/documents.php',
   '/admin/costs.php',
   '/admin/logs.php',
+  '/admin/status.php',
 ];
 const TECHNICAL = /Exception|SQLSTATE|Stack trace|\.php:\d+|Warning:|Fatal error/;
 

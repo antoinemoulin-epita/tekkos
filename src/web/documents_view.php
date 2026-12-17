@@ -134,8 +134,9 @@ function doc_default_title(string $originalName): string
 
 /**
  * Documents de l'utilisateur prêts à afficher : list_documents() de B, plus le type, l'étiquette et la date française.
+ * chunk_count vaut null tant que list_documents() ne renvoie pas le nombre de passages (R-B-14) : jamais de nombre inventé.
  *
- * @return list<array{id: int, title: string, description: string, type: ?string, type_label: string, created_at: string, date: string, date_iso: string}>
+ * @return list<array{id: int, title: string, description: string, type: ?string, type_label: string, chunk_count: ?int, created_at: string, date: string, date_iso: string}>
  */
 function doc_list_for_view(int $userId): array
 {
@@ -148,6 +149,7 @@ function doc_list_for_view(int $userId): array
             'description' => (string) ($row['description'] ?? ''),
             'type' => $type,
             'type_label' => doc_type_label($type),
+            'chunk_count' => isset($row['chunk_count']) ? (int) $row['chunk_count'] : null,
             'created_at' => (string) $row['created_at'],
             'date' => format_date((string) $row['created_at']),
             'date_iso' => format_iso((string) $row['created_at']),

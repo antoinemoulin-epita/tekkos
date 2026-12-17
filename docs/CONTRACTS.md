@@ -251,7 +251,9 @@ Format attendu par les pages de A [PROPOSÉ par A, 17/12] :
 ```php
 function ai_status(): array              // [['provider', 'model', 'ok' => bool, 'latency_ms'], ...]
 function chaos_set(bool $on): void       // force l'échec du fournisseur principal (démo), expire après 10 min
+function chaos_status(): array           // [PROPOSÉ par A, 17/12] ['on' => bool, 'until' => ?string 'Y-m-d H:i:s']
 ```
+Page `/admin/status.php` (A) : sans ces fonctions, état « bientôt disponible » ; sans `chaos_status()`, état de la panne « inconnu » (demande `docs/requests/2026-12-17-C-etat-panne-simulee.md`).
 Pendant une bascule, `chat_answer()` appelle `on_incident(['from' => 'cohere', 'to' => 'mistral', 'reason' => 'fournisseur_indisponible'])`.
 
 ### C-06 Historique des questions (optionnel côté web)
@@ -290,12 +292,13 @@ Tous exigent une session ; ceux qui modifient exigent le jeton CSRF (champ `_csr
 |---|---|---|---|---|
 | `/upload.php` | POST multipart | `file`, `title`, `description` | 201 `{document: {id, title, type, created_at}, chunk_count, chunks: [{chunk_id, position}]}` ; 422 `{error, message}` | B : `handle_upload`, `ingest_document`, `list_chunk_refs` |
 | `/galaxy_data.php` | GET | | `{version, layout: "constellations"\|"semantic", stars_available, documents: [{id, title, type}], stars: [{chunk_id, document_id, position, x?, y?, z?}]}` ; 401 JSON sans session ; `stars_available` vaut false tant que `list_chunk_refs()` manque | B : `list_documents`, `list_chunk_refs`, `get_chunk_coords` |
+| `/galaxy.php` | GET `type[]`, `q` | filtres (liste blanche pdf, docx, txt ; titre, 255 caractères) | page « Carte de vos documents » (`data-page="map"`), liste filtrée côté serveur | B : `list_documents` |
 | `/chat.php` | POST | `question` | page HTML (repli sans JS) | C : `chat_answer` |
 | `/chat_stream.php` | POST | `question` | `text/event-stream` (section 5) | C : `chat_answer` |
 | `/source.php?chunk=ID` | GET | | `{chunk_id, document_id, title, type, position, text, file_url}` | B : `get_chunk` |
 | `/file.php?doc=ID` | GET | | fichier original (`inline`, `nosniff`, `private`) ou 404 | B : `get_document_file` |
 | `/invoice.php?purchase=ID&format=pdf\|xml` | GET | | fichier ou 404 | C : `get_invoice_file` |
-| `/admin/status.php` | GET, POST | interrupteur de panne | page ou JSON | C : `ai_status`, `chaos_set` |
+| `/admin/status.php` | GET, POST `state=on\|off` | interrupteur de panne (admin, CSRF) | page, ou JSON si `Accept: application/json` : `{providers: [{provider, model, ok, latency_ms}] \| null, providers_error, chaos: {on: ?bool, until: ?string ISO 8601, available: bool}}` ; 403, 419, 422 (`etat_invalide`, JSON), 501 (`bientot_disponible`) | C : `ai_status`, `chaos_set`, `chaos_status` |
 
 `type` vaut `pdf`, `docx` ou `txt`, déduit de `mime_type` par A.
 
@@ -416,3 +419,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | C-02 et C-04 : formats de retour attendus par les pages crédits, achats et administration (03d) ; statut inchangé : aucune fonction de C-02, C-03, C-04, R-B-06 (partie administration) ni R-B-07 n'existe encore dans le code |
 | 17/12/2026 | A | Palier 2, points d'entrée (fichier partagé) : `upload.php` renvoie `chunk_count: null` et `chunks: []` tant que R-B-01 manque (aucun nombre inventé), codes 413 (taille), 422 (fichier ou champ refusé), 429 (limite), 503 (`embed_failed_*`, `stockage_impossible`) ; `chat_stream.php` accepte `question` en champ ou en JSON, répond en JSON `{error, message}` avant l'ouverture du flux (401, 405, 419, 422 `question_invalide` ou `aucun_document`, 429), envoie toujours `retrieval` avant `done` ou `notfound`, et sans `chat_answer()` utilise un repli de A (recherche seule : `retrieval` avec `field` de 500, puis `notfound`, ou `done` avec `answer: ""` et `ai_available: false`) ; `done` porte `ai_available` et `sources[].type` ; `source.php` répond 501 `bientot_disponible` pour tout identifiant tant que R-B-03 manque ; `file.php` sert le fichier par un repli de A tant que R-B-04 manque. Nouveaux codes §7 : `aucun_document`, `introuvable` |
 | 17/12/2026 | A | §6 (fichier partagé) : nouvel événement `tekkos:sound {name, volume?, rate?}`, émis par les séquences et joué par `audio/sound.js` |
+| 17/12/2026 | A | Palier 4 (fichier partagé) : C-05 complété par `chaos_status()` [PROPOSÉ] ; §4 : format JSON et codes de `/admin/status.php` ; nouvelle page `/galaxy.php` (liste HTML de la carte, filtres GET `type[]` et `q`). Demande `2026-12-17-C-etat-panne-simulee.md` |

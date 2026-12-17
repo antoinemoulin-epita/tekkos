@@ -2,7 +2,7 @@
 /**
  * Sous-menu de l'administration. Les liens passent à la ligne (jamais de défilement horizontal à 360 px).
  *
- * @var string $current clé de la page courante : index, users, documents, costs, logs
+ * @var string $current clé de la page courante : index, users, documents, costs, logs, status
  */
 
 $adminLinks = [
@@ -11,6 +11,7 @@ $adminLinks = [
     'documents' => ['href' => '/admin/documents.php', 'label' => 'Documents'],
     'costs' => ['href' => '/admin/costs.php', 'label' => 'Coûts IA'],
     'logs' => ['href' => '/admin/logs.php', 'label' => 'Journaux'],
+    'status' => ['href' => '/admin/status.php', 'label' => 'Statut IA'],
 ];
 ?>
 <nav aria-label="Administration" class="border-b border-line pb-3">
