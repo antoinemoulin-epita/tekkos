@@ -637,6 +637,8 @@ export class World {
     this.renderer.info.reset();
     if (this._map) this._map.controls.update(dt);
     else this.cameraRig.update(dt, t);
+    // Voile de lecture de la galaxie : suit le cadrage (prisme à droite, texte à gauche) ; aucun sur la carte.
+    this.galaxy.readingVeil = this._map ? 0 : this.cameraRig.screenShift;
     for (const object of this.objects) object.update(dt, t);
     this.postfx.render(dt);
     if (frameMs > 0) {

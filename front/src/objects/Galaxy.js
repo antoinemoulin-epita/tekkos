@@ -2,11 +2,15 @@
  * Galaxie (THE_PLAN §3.1, §4.6) : une étoile par passage, une constellation par document, en particules fines
  * et nettes. Un seul `Points`, donc un seul appel de dessin.
  *
- * - Chaque document est une petite coquille aplatie (world/layout.js) : ses étoiles réelles (une par passage)
- *   sont des points plus brillants et un peu plus grands, légèrement teintés par le type (pdf ambre, docx
- *   violet, txt turquoise) ; une nébuleuse de grains neutres, bien plus fins et plus faibles, dessine sa
- *   coquille (silhouette éclairée par l'angle de vue).
- * - Une poussière ambiante neutre et très faible donne de la profondeur.
+ * - Les documents forment un disque épais et incliné autour du prisme (world/layout.js) ; chacun a sa forme
+ *   (coquille, disque, anneau, nuage, petite spirale), son orientation, sa densité de poussière et une taille
+ *   qui suit √n. Ses étoiles réelles (une par passage) sont des points plus brillants et un peu plus grands,
+ *   légèrement teintés par le type (pdf ambre, docx violet, txt turquoise) ; une nébuleuse de grains neutres,
+ *   bien plus fins et plus faibles, dessine la forme.
+ * - Une poussière ambiante neutre et très faible (dont deux bras spiraux dans le plan des documents) donne de
+ *   la profondeur.
+ * - La galaxie se balance lentement autour de l'axe vertical (quelques degrés) : la composition reste la même
+ *   d'une visite à l'autre, aucun document ne vient se placer devant le prisme.
  * Règle « tout ce qui est montré est vrai » : nébuleuses et poussière sont gris bleuté, jamais colorées par
  * le type, jamais comptées ; le nombre d'étoiles colorées est exactement le nombre de passages affichés.
  * - Fondu de profondeur : les points lointains s'effacent.
@@ -26,6 +30,8 @@
  *   (setShockOrigin, shockRadius, shockWidth, shockGlow) colore les étoiles en passant ; `ignite`
  *   allume le top-K rang par rang ; highlight() et pickHit() relient étoiles et citations.
  * Aucun de ces réglages n'ajoute d'appel de dessin : tout passe par les uniforms et deux attributs.
+ *
+ * Voile de lecture (`readingVeil`) : sur grand écran, le décor s'atténue sous la zone de texte (gauche).
  *
  * Palier 4 (M10) :
  * - finale : morphTo(targets) fait migrer les étoiles (puis le décor) vers les points du logo
@@ -83,8 +89,8 @@ const FADE = Object.freeze({ near: 14, far: 44 });
 const KIND = Object.freeze({ star: 0, anchor: 1, nebula: 2, dust: 3 });
 /** Durée de l'entrée (s). */
 const REVEAL_DURATION = 1.4;
-/** Rotation lente de toute la galaxie (radians par seconde de temps de mouvement). */
-const SPIN = 0.008;
+/** Balancement lent de toute la galaxie autour de l'axe vertical : amplitude (radians), pulsation (rad/s). */
+const SWAY = Object.freeze({ amplitude: 0.1, rate: 0.035 });
 const DUST_SEED = 0x7e5c0;
 /** Rayon d'onde « au repos » : au-delà de toute étoile, la coloration par distance s'applique partout. */
 const SHOCK_IDLE = 1e4;
@@ -178,6 +184,7 @@ export class Galaxy {
         uTypeMask: { value: new Vector3(1, 1, 1) },
         uFocus: { value: 0 },
         uFocusDoc: { value: NO_DOC },
+        uVeil: { value: 0 },
         uColors: {
           value: [new Color(PALETTE.pdf), new Color(PALETTE.docx), new Color(PALETTE.txt)],
         },
@@ -305,6 +312,18 @@ export class Galaxy {
   /** Types visibles sur la carte (tous par défaut). */
   get typeFilter() {
     return STAR_TYPES.filter((_, i) => this._typeMask[i].to > 0.5);
+  }
+
+  /**
+   * Voile de lecture : décalage du prisme vers la droite de l'écran (CameraRig.screenShift, 0 à 1), posé par
+   * World à chaque image. Au-dessus de 0, le décor et les étoiles au repos s'atténuent à gauche de l'image,
+   * sous le texte de l'interface ; les étoiles allumées, survolées ou qui arrivent restent entières.
+   */
+  get readingVeil() {
+    return this.material.uniforms.uVeil.value;
+  }
+  set readingVeil(value) {
+    this.material.uniforms.uVeil.value = Math.max(0, Math.min(1, Number(value) || 0));
   }
 
   /** Document mis en avant (focusDocument), ou null. */
@@ -789,7 +808,7 @@ export class Galaxy {
     this._lastT = t;
     u.uPhase.value = this._phase;
     if (this._reveal.step(dt)) u.uReveal.value = this._reveal.value;
-    this.object3d.rotation.y = t * SPIN;
+    this.object3d.rotation.y = Math.sin(t * SWAY.rate) * SWAY.amplitude;
     if (this._birth >= 1 && this._birthTail < 0.1) {
       this._birthTail = Math.min(0.1, this._birthTail + dt * 0.2);
       u.uBirth.value = 1 + this._birthTail;
@@ -1137,7 +1156,11 @@ export class Galaxy {
     const scale = NEBULA_SCALE[this.quality] ?? NEBULA_SCALE.haute;
     const cap = NEBULA_CAP[this.quality] ?? NEBULA_CAP.haute;
     const docs = this.layout.documents;
-    const wanted = docs.map((d) => (NEBULA.base + NEBULA.perSqrt * Math.sqrt(Math.max(1, d.stars))) * scale);
+    // Densité de poussière propre à chaque document (forme semée par l'id, layout.js).
+    const wanted = docs.map(
+      (d) =>
+        (NEBULA.base + NEBULA.perSqrt * Math.sqrt(Math.max(1, d.stars))) * scale * (d.shape.density ?? 1),
+    );
     const sum = wanted.reduce((a, b) => a + b, 0);
     const ratio = sum > cap ? cap / sum : 1;
     return docs.map((doc, k) => nebulaPoints(doc.center, doc.shape, doc.id, Math.round(wanted[k] * ratio)));

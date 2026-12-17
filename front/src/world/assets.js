@@ -60,7 +60,8 @@ export class Assets {
   }
 
   /**
-   * Carte d'environnement préfiltrée (PMREM) pour les reflets du verre.
+   * Carte d'environnement préfiltrée (PMREM), pour un objet à reflets. Aucun objet ne s'en sert depuis le
+   * prisme de lumière en particules (plus de verre) ; gardée pour un modèle éventuel.
    * @param {string | null} [hdrUrl] HDRI facultative ; RoomEnvironment sinon
    * @returns {Promise<import('three').Texture>}
    */

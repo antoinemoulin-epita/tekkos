@@ -3,8 +3,10 @@
  * sur la surface d'un prisme triangulaire aux arêtes arrondies (prism-sampling.js), avec un faisceau
  * intérieur ténu. Un seul `Points`, donc un seul appel de dessin, quel que soit l'état (panne comprise).
  *
- * - Les grains vus de profil brillent, ceux vus de face restent presque éteints : la silhouette et les
- *   arêtes sont dessinées par la lumière (prism.vert.glsl). Teinte spectrale discrète à la silhouette.
+ * - La forme naît de la densité : les grains se serrent autour des arêtes et s'éclaircissent vers l'intérieur
+ *   des faces (prism-sampling.js) ; chaque grain reste faible, aucun trait continu. Blanc aux arêtes et à la
+ *   silhouette (grains vus de profil), bleu-vert vers l'intérieur, face arrière plus sombre ; quelques grains
+ *   épars de la silhouette prennent une teinte spectrale (prism.vert.glsl).
  * - Respiration lente par un bruit (quelques pixels) ; le faisceau monte doucement.
  * - Pointeur : setPointer() (appelé par World, qui écoute la fenêtre) ; les grains proches du pointeur
  *   s'écartent puis reviennent avec un ressort. Rien en mouvement réduit, rien en basse.
@@ -75,10 +77,14 @@ export const PARTICLE_COUNT = Object.freeze({ ultra: 56000, haute: 38000, basse:
  * porte plus de lumière ; la basse rend sans post-traitement (mélange dans l'espace sRGB, plus lumineux).
  */
 const LOOK = Object.freeze({
-  ultra: { size: 1.45, gain: 0.3 },
-  haute: { size: 1.55, gain: 0.4 },
-  basse: { size: 1.7, gain: 0.5 },
+  ultra: { size: 1.3, gain: 0.42 },
+  haute: { size: 1.4, gain: 0.55 },
+  basse: { size: 1.6, gain: 0.8 },
 });
+/** Bleu-vert de l'intérieur des faces, blanc des arêtes et de la silhouette, faisceau. */
+const FACE_COLOR = '#16a09c';
+const RIM_COLOR = '#f1f7ff';
+const BEAM_COLOR = '#c4ecf0';
 /** Nombre d'éclats par niveau (THE_PLAN §6 M9 ; 12 à 24). */
 export const SHARD_COUNT = Object.freeze({ ultra: 24, haute: 18, basse: 12 });
 const MAX_SHARDS = 24;
@@ -131,6 +137,7 @@ export function createPrismGeometry(level) {
   geometry.setAttribute('aNormal', new BufferAttribute(points.normal, 3));
   geometry.setAttribute('aRole', new BufferAttribute(points.role, 1));
   geometry.setAttribute('aSeed', new BufferAttribute(points.seed, 1));
+  geometry.setAttribute('aEdge', new BufferAttribute(points.edge, 1));
   geometry.setAttribute('aShard', new BufferAttribute(shards.shard, 1));
   geometry.setAttribute('aCut', new BufferAttribute(shards.cut, 1));
   return { geometry, shards };
@@ -200,9 +207,9 @@ export class Prism {
         uPointer: { value: new Vector3(0, 0, -1e4) },
         uPointerStrength: { value: 0 },
         uPointerRadius: { value: POINTER_RADIUS },
-        uFaceColor: { value: new Color('#2b8fae') },
-        uRimColor: { value: new Color(PALETTE.text) },
-        uBeamColor: { value: new Color('#bfe9f2') },
+        uFaceColor: { value: new Color(FACE_COLOR) },
+        uRimColor: { value: new Color(RIM_COLOR) },
+        uBeamColor: { value: new Color(BEAM_COLOR) },
         uWarmColor: { value: new Color(PALETTE.answer).lerp(new Color(PALETTE.pdf), 0.5) },
         uAlertColor: { value: new Color(PALETTE.alert) },
       },

@@ -4,8 +4,9 @@
 //
 // Règle « tout ce qui est montré est vrai » : seules les étoiles (aKind = 0) portent la teinte du type et la
 // coloration par distance ; nébuleuses et poussière restent neutres (gris bleuté), plus fines et bien plus
-// faibles. Les nébuleuses dessinent la coquille de chaque constellation : leurs grains vus de profil sont plus
-// lumineux (silhouette dessinée par la lumière).
+// faibles. Les nébuleuses dessinent la forme de chaque constellation : les grains d'une surface (coquille,
+// anneau) vus de profil sont plus lumineux (silhouette née de la lumière) ; ceux d'un volume (disque, spirale,
+// nuage, sans normale) ont une lumière égale et c'est leur densité qui dessine la forme.
 //
 // M5 : une onde de choc (sphère de rayon uShockRadius autour de uShockOrigin, en coordonnées du monde)
 // colore les étoiles qu'elle a dépassées selon leur distance réelle à la question (aDist) :
@@ -23,6 +24,8 @@
 // - carte : uTypeMask (pdf, docx, txt) cache les types filtrés ; uFocus met en avant le document d'indice
 //   uFocusDoc (aDoc : indice du document de l'étoile, de l'ancre ou du grain de nébuleuse).
 // Entrée : à uReveal = 0 les points sont dispersés plus loin et éteints ; ils convergent jusqu'à 1.
+// Voile de lecture : quand le cadrage pousse le prisme à droite (uVeil), le décor et les étoiles au repos
+// s'atténuent progressivement à gauche de l'image, sous le texte de l'interface.
 #include "./chunks/twinkle.glsl"
 #include "./chunks/particle.glsl"
 
@@ -51,6 +54,7 @@ uniform float uMorph;      // finale : 0 à sa place, 1 sur le logo
 uniform vec3 uTypeMask;    // types visibles (pdf, docx, txt), 0 à 1
 uniform float uFocus;      // mise en avant d'un document, 0 à 1
 uniform float uFocusDoc;   // indice du document mis en avant (-10 : aucun)
+uniform float uVeil;       // voile de lecture : décalage du prisme à droite (0 : aucun voile)
 uniform vec3 uColors[3];   // pdf, docx, txt
 uniform vec3 uStarColor;   // lumière d'une étoile, avant la teinte du type
 uniform vec3 uDustColor;   // gris bleuté des nébuleuses et de la poussière
@@ -116,10 +120,11 @@ void main() {
   vec3 nw = mat3(modelMatrix) * aNormal;
   float nl = length(nw);
   vec3 view = normalize(cameraPosition - worldPosition.xyz);
-  float graze = nl > 0.5 ? 1.0 - abs(dot(nw / nl, view)) : 0.35;
+  float surface = step(0.5, nl);
+  float graze = surface > 0.5 ? 1.0 - abs(dot(nw / max(nl, 1e-4), view)) : 0.0;
   float rim = graze * graze * graze;
   float light = isStar * (0.45 + 0.75 * fract(aSeed * 7.31)) * twinkle(aSeed, uTime, uTwinkle)
-    + isNebula * (0.018 + 0.42 * rim) * uDecor
+    + isNebula * mix(0.075, 0.018 + 0.42 * rim, surface) * (0.6 + 0.8 * fract(aSeed * 5.17)) * uDecor
     + isDust * (0.1 + 0.22 * fract(aSeed * 3.71)) * uDecor;
 
   // Onde : 1 derrière le front (déjà passée), 0 devant ; éclat gaussien sur le front.
@@ -162,8 +167,10 @@ void main() {
   light *= (1.0 - uMorph * (1.0 - assigned) * 0.92) * (1.0 + morph * 0.6);
   color = mix(color, uNearColor, morph * 0.45);
 
-  // Fondu de profondeur : les points lointains s'effacent, ceux qui frôlent la caméra aussi.
-  float fade = mix(1.0, 0.16, smoothstep(uFade.x, uFade.y, depth)) * smoothstep(0.6, 2.6, depth);
+  // Fondu de profondeur : les points lointains s'effacent, ceux qui frôlent la caméra aussi (le décor plus tôt :
+  // une nébuleuse trop proche ne devient pas une tache floue devant l'interface).
+  float fade = mix(1.0, 0.16, smoothstep(uFade.x, uFade.y, depth))
+    * smoothstep(0.6, 2.6, depth) * mix(1.0, smoothstep(2.0, 5.5, depth), decor);
 
   // Diamètre : constant à l'écran, légère perspective ; les étoiles allumées grandissent.
   float css = aSize * uSize * clamp(uRefDepth / max(depth, 0.1), 0.8, 1.12);
@@ -174,12 +181,21 @@ void main() {
   // Halo doux autour des étoiles allumées, survolées ou qui arrivent (pas de flou ailleurs).
   float halo = clamp(hit * 0.8 + highlight + flash, 0.0, 1.0) * isStar;
 
-  vColor = color * light * uBrightness;
+  // Voile de lecture : rampe en x de l'image, de uVeil - 0,42 (voile plein) à uVeil - 0,1 (aucun voile : tout
+  // ce qui est au-dessus ou au-dessous du prisme reste entier).
+  vec4 clip = projectionMatrix * mvPosition;
+  float ndcX = clip.x / max(clip.w, 1e-4);
+  float side = 1.0 - smoothstep(uVeil - 0.42, uVeil - 0.1, ndcX);
+  float keep = clamp(hit + highlight + flash, 0.0, 1.0);
+  // Force du voile : suit le cadrage (aucun saut quand frameX revient vers 0, carte ou écran étroit).
+  float veil = smoothstep(0.0, 0.25, uVeil) * side * mix(0.75, 0.5 * (1.0 - 0.5 * uField), isStar) * (1.0 - keep);
+
+  vColor = color * light * uBrightness * (1.0 - veil);
   vAlpha = alpha;
   vDiameter = diameter;
   vHalo = halo;
   vSprite = diameter * (1.0 + 3.0 * halo) + 1.0;
   gl_PointSize = vSprite;
   // Ancres : jamais dessinées (hors du volume de vue).
-  gl_Position = isAnchor > 0.5 ? vec4(0.0, 0.0, 2.0, 1.0) : projectionMatrix * mvPosition;
+  gl_Position = isAnchor > 0.5 ? vec4(0.0, 0.0, 2.0, 1.0) : clip;
 }

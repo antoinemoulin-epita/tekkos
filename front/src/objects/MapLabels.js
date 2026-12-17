@@ -21,8 +21,12 @@ import { approach, easeOutCubic, Ramp } from './ramp.js';
 const TEXT_PX = 13;
 /** Décalage du nom au-dessus du centre de la constellation, en pixels CSS. */
 const LIFT_PX = 14;
-/** Décalage vers l'extérieur de la coquille (unités du monde), pour ne pas couvrir les étoiles. */
+/**
+ * Décalage minimal vers l'extérieur de la galaxie (unités du monde), pour ne pas couvrir les étoiles ; une grande
+ * constellation pousse son nom au-delà de son rayon.
+ */
 const OUTSET = 1.3;
+const OUTSET_MARGIN = 0.35;
 /** Estompage selon la distance à la caméra : pleine opacité avant NEAR, 25 % au-delà de FAR. */
 const NEAR = 10;
 const FAR = 34;
@@ -51,7 +55,8 @@ function smoothstep(edge0, edge1, x) {
 }
 
 /**
- * @typedef {{id: number, title: string, type: string, center: [number, number, number]}} MapDocument
+ * @typedef {{id: number, title: string, type: string, center: [number, number, number],
+ *   shape?: {radius: number}}} MapDocument
  */
 
 export class MapLabels {
@@ -142,7 +147,8 @@ export class MapLabels {
       text.fillOpacity = 0;
       const local = new Vector3().fromArray(doc.center);
       const length = local.length();
-      if (length > 1e-3) local.multiplyScalar(1 + OUTSET / length);
+      const outset = Math.max(OUTSET, (doc.shape?.radius ?? 0) + OUTSET_MARGIN);
+      if (length > 1e-3) local.multiplyScalar(1 + outset / length);
       this.batch.add(text);
       this.items.push({ text, id: doc.id, type, local, weight: 1, chars: [...title].length });
     }
@@ -272,7 +278,7 @@ export class MapLabels {
       const item = items[i];
       const { text } = item;
       // Face cachée de la galaxie : le nom s'efface (il passerait sur ceux de devant). Le document mis en
-      // avant reste lisible, même vu depuis l'intérieur de la coquille (caméra centrée sur lui).
+      // avant reste lisible, même vu depuis l'intérieur de la galaxie (caméra centrée sur lui).
       const focused = this._focusId === item.id;
       _outward.copy(text.position).sub(_origin).normalize();
       _toCamera.copy(camera.position).sub(text.position).normalize();

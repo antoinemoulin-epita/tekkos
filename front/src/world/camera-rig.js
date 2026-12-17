@@ -59,6 +59,14 @@ export function stationFor(page) {
 
 const _drift = new Vector3();
 
+/**
+ * Part du cadrage horizontal appliquée selon le rapport de l'image : nulle sous 0,9, pleine au-dessus de 1,4.
+ * @param {number} aspect
+ */
+function wideness(aspect) {
+  return Math.min(1, Math.max(0, (aspect - 0.9) / 0.5));
+}
+
 export class CameraRig {
   /**
    * @param {import('three').PerspectiveCamera} camera
@@ -149,6 +157,14 @@ export class CameraRig {
     return this._tween !== null || this._fading;
   }
 
+  /**
+   * Décalage effectif de la cible à l'écran (coordonnées normalisées, 0 à 1) : frameX sur grand écran, 0 sur
+   * écran étroit. Positif : le prisme est poussé à droite et le texte de l'interface occupe la gauche.
+   */
+  get screenShift() {
+    return this.frameX * wideness(this._aspect);
+  }
+
   /** @param {boolean} reduced */
   setReducedMotion(reduced) {
     this.reducedMotion = reduced;
@@ -170,7 +186,7 @@ export class CameraRig {
     cam.position.copy(this.position).add(_drift);
     cam.lookAt(this.target);
     // Décalage de film : la cible apparaît à frameX ; nul sous un rapport 0,9, plein au-dessus de 1,4.
-    const wide = Math.min(1, Math.max(0, (this._aspect - 0.9) / 0.5));
+    const wide = wideness(this._aspect);
     // Décalage du tronc de vision d'une fraction frameX de sa demi-largeur (voir PerspectiveCamera.updateProjectionMatrix).
     const halfTan = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom;
     const offset = -this.frameX * wide * cam.aspect * halfTan * cam.getFilmWidth();

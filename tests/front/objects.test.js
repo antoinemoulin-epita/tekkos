@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera } from 'three';
 import { DUST_COUNT, Galaxy } from '../../front/src/objects/Galaxy.js';
 import { PARTICLE_COUNT, Prism } from '../../front/src/objects/Prism.js';
-import { PRISM_SHAPE, ROLE, samplePrism, shardPartition } from '../../front/src/objects/prism-sampling.js';
+import {
+  EDGE_FALLOFF,
+  HALO_MAX,
+  PRISM_SHAPE,
+  ROLE,
+  samplePrism,
+  shardPartition,
+} from '../../front/src/objects/prism-sampling.js';
 import { mulberry32 } from '../../front/src/world/rng.js';
 import demo from '../../front/src/lab/fixtures/demo-galaxy.json';
 
@@ -144,7 +151,7 @@ describe('Prism de lumière', () => {
     expect(PARTICLE_COUNT.haute).toBeLessThanOrEqual(40000);
     expect(PARTICLE_COUNT.basse).toBeLessThan(PARTICLE_COUNT.haute);
     expect(PARTICLE_COUNT.ultra).toBeGreaterThan(PARTICLE_COUNT.haute);
-    for (const name of ['aNormal', 'aRole', 'aSeed', 'aShard', 'aCut']) {
+    for (const name of ['aNormal', 'aRole', 'aSeed', 'aEdge', 'aShard', 'aCut']) {
       expect(haute.geometry.getAttribute(name).count).toBe(haute.count);
     }
     // Plus de verre, plus de transmission : un seul objet dessiné.
@@ -221,17 +228,21 @@ describe('Prism de lumière', () => {
 });
 
 describe('échantillonnage du prisme de lumière', () => {
-  it('tire des grains sur la surface arrondie, normales unitaires, mêmes grains à chaque fois', () => {
+  it('tire des grains autour de la surface arrondie, normales unitaires, mêmes grains à chaque fois', () => {
     const a = samplePrism(4000, mulberry32(7));
     const b = samplePrism(4000, mulberry32(7));
     expect(Array.from(a.position)).toEqual(Array.from(b.position));
     const { radius, height, round } = PRISM_SHAPE;
+    // Halo et tube des arêtes : un peu hors de la surface, jamais plus loin que HALO_MAX (et l'écart du tube).
+    const margin = round * 2 + HALO_MAX;
     let edges = 0;
     for (let i = 0; i < 4000; i++) {
       const role = a.role[i];
       const [x, y, z] = a.position.subarray(i * 3, i * 3 + 3);
-      expect(Math.abs(y)).toBeLessThanOrEqual(height / 2 + round + 1e-5);
-      expect(Math.hypot(x, z)).toBeLessThanOrEqual(radius + round + 1e-5);
+      expect(Math.abs(y)).toBeLessThanOrEqual(height / 2 + margin);
+      expect(Math.hypot(x, z)).toBeLessThanOrEqual(radius + margin);
+      expect(a.edge[i]).toBeGreaterThanOrEqual(0);
+      expect(a.edge[i]).toBeLessThanOrEqual(1);
       if (role === ROLE.surface || role === ROLE.edge) {
         const n = a.normal.subarray(i * 3, i * 3 + 3);
         expect(Math.hypot(n[0], n[1], n[2])).toBeCloseTo(1, 5);
@@ -241,6 +252,25 @@ describe('échantillonnage du prisme de lumière', () => {
     // Arêtes renforcées : bien plus que leur part d'aire (quelques pour cent).
     expect(edges / 4000).toBeGreaterThan(0.3);
     expect(Array.from(a.role).filter((r) => r === ROLE.beam).length).toBeGreaterThan(100);
+  });
+
+  it('dessine la forme par la densité : les grains des faces se concentrent près des arêtes', () => {
+    const { edge, role } = samplePrism(20000, mulberry32(11));
+    // Grains des faces : proximité de l'arête exp(-d / EDGE_FALLOFF). Gradient : beaucoup près de l'arête
+    // (d < EDGE_FALLOFF), un voile épars au milieu des faces (d > 4 EDGE_FALLOFF), pas de bord net.
+    let near = 0;
+    let far = 0;
+    let faces = 0;
+    for (let i = 0; i < role.length; i++) {
+      if (role[i] !== ROLE.surface) continue;
+      faces++;
+      if (edge[i] > Math.exp(-1)) near++;
+      else if (edge[i] < Math.exp(-4)) far++;
+    }
+    expect(EDGE_FALLOFF).toBeGreaterThan(0);
+    expect(near / faces).toBeGreaterThan(0.35);
+    expect(far / faces).toBeGreaterThan(0.2);
+    expect(far / faces).toBeLessThan(0.5);
   });
 
   it('répartit les grains en éclats de Voronoï (12 à 24), bords des coupes marqués', () => {

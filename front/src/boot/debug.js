@@ -85,9 +85,10 @@ export function installDebug(world, { panel = false } = {}) {
       return isSequenceId(id) ? lab().then((m) => m.labelsOf(world, id)) : Promise.resolve(null);
     },
     /**
-     * Vérifie les fuites : bascule plusieurs fois de niveau (reconstruction du verre, des points et du
-     * post-traitement) puis compare renderer.info.memory avant et après. Asynchrone : les textures du SMAA
-     * viennent d'images décodées après coup, on laisse passer quelques images avant de compter.
+     * Vérifie les fuites : bascule plusieurs fois de niveau (reconstruction des grains du prisme, de la
+     * galaxie et du post-traitement) puis compare renderer.info.memory avant et après. Asynchrone : les cibles
+     * de rendu du post-traitement (bloom) sont créées au premier rendu qui suit, on laisse donc passer quelques
+     * images avant de compter.
      * @param {number} [cycles]
      * @returns {Promise<{before: object, after: object, ok: boolean}>}
      */
