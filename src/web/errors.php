@@ -26,6 +26,7 @@ const HUMAN_ERRORS = [
     'fichier_trop_gros' => 'Ce fichier dépasse 10 Mo.',
     'format_non_supporte' => 'Format non pris en charge. Formats acceptés : TXT, PDF (texte) et DOCX.',
     'document_vide' => "Aucun texte n'a pu être extrait. S'il s'agit d'un PDF scanné, il n'est pas pris en charge.",
+    'pdf_illisible' => "Ce fichier PDF est protégé ou endommagé : il n'a pas pu être lu.",
     'docx_illisible' => 'Ce fichier DOCX est illisible ou endommagé.',
     'document_trop_long' => 'Ce document est trop long pour être analysé (environ 300 000 caractères au plus).',
     'stockage_impossible' => "Le fichier n'a pas pu être enregistré. Réessayez plus tard.",

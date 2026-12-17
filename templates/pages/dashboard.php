@@ -3,6 +3,7 @@
  * Tableau de bord (version minimale du palier 0).
  *
  * @var array $viewer
+ * @var int $documentCount nombre de documents de l'utilisateur (list_documents de B)
  */
 ?>
 <section class="grid gap-8">
@@ -15,9 +16,17 @@
         <li class="card">
             <header>
                 <h2 class="text-2xl">Documents</h2>
+                <p data-document-count>
+                    <?php if ($documentCount === 0) : ?>
+                        Aucun document déposé pour l'instant.
+                    <?php else : ?>
+                        <span class="tabular text-ink"><?= e(format_number($documentCount)) ?></span> <?= $documentCount > 1 ? 'documents déposés' : 'document déposé' ?>.
+                    <?php endif; ?>
+                </p>
                 <p>Déposez vos fichiers TXT, PDF ou DOCX et gérez-les.</p>
             </header>
-            <footer>
+            <footer class="flex flex-wrap gap-2">
+                <a href="/documents.php#file" class="btn">Déposer un document</a>
                 <a href="/documents.php" class="btn" data-variant="secondary">Voir mes documents</a>
             </footer>
         </li>
