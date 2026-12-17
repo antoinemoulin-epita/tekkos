@@ -115,6 +115,7 @@ export function getWorld() {
 
 async function launch(options) {
   if (!options.immediate) await afterFirstPaint();
+  emitProgress(0.05);
   const flags = readFlags();
   const level = isLevel(options.quality) ? forceLevel(options.quality) : detectQuality().level;
   document.documentElement.dataset.quality = level;
@@ -128,14 +129,23 @@ async function launch(options) {
   const canvas = ensureCanvas();
   let world = null;
   try {
+    emitProgress(0.1);
     const { World } = await import('../world/World.js');
+    emitProgress(0.55);
     world = new World(canvas, {
       quality: level,
       reducedMotion: prefersReducedMotion(),
       seed: options.seed ?? flags.seed ?? 1,
       page: currentPage(),
     });
-    await world.init();
+    const initializing = world.init();
+    // Assets (GLB, HDRI) chargés par le LoadingManager pendant init() : de 55 à 90 %.
+    const offAssets = world.assets?.onProgress((p) => emitProgress(0.55 + 0.35 * p));
+    try {
+      await initializing;
+    } finally {
+      offAssets?.();
+    }
   } catch (error) {
     // WebGL indisponible malgré la détection, ou erreur de chargement : le site reste intact, sans 3D.
     if (import.meta.env.DEV) console.warn('Monde 3D indisponible', error);
@@ -270,6 +280,15 @@ function ensureCanvas() {
 
 function removeCanvas() {
   document.getElementById('world')?.remove();
+}
+
+/**
+ * Progression du chargement du monde (0 à 1), pour le fil de l'ouverture (M1) : étapes réelles (détection,
+ * morceau du monde, init) et progression du LoadingManager. world-ready vaut 1.
+ * @param {number} progress
+ */
+function emitProgress(progress) {
+  emit('world-progress', { progress });
 }
 
 /** Promesse résolue après le premier affichage, quand le navigateur souffle. */

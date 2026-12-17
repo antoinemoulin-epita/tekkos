@@ -329,6 +329,7 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 |---|---|---|---|
 | `tekkos:navigate` | `bridge/pages.js` | monde (caméra), son | `{page, from}` |
 | `tekkos:world-ready` | `world/World.js` | séquences, interface | `{quality}` |
+| `tekkos:world-progress` | `boot/world-loader.js` | `ui/opening.js` (fil de M1) | `{progress}` : 0 à 1, étapes réelles du chargement du monde (détection, morceau du monde, `init()`) et progression du `LoadingManager` |
 | `tekkos:quality` | `boot/quality.js`, menu Effets | monde | `{quality, reason}` |
 | `tekkos:galaxy` | `bridge/data.js` | `Galaxy` | réponse de `galaxy_data.php` |
 | `tekkos:upload-start` | `ui/upload.js` | `m04` | `{name, size, type}` |
@@ -420,3 +421,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | Palier 2, points d'entrée (fichier partagé) : `upload.php` renvoie `chunk_count: null` et `chunks: []` tant que R-B-01 manque (aucun nombre inventé), codes 413 (taille), 422 (fichier ou champ refusé), 429 (limite), 503 (`embed_failed_*`, `stockage_impossible`) ; `chat_stream.php` accepte `question` en champ ou en JSON, répond en JSON `{error, message}` avant l'ouverture du flux (401, 405, 419, 422 `question_invalide` ou `aucun_document`, 429), envoie toujours `retrieval` avant `done` ou `notfound`, et sans `chat_answer()` utilise un repli de A (recherche seule : `retrieval` avec `field` de 500, puis `notfound`, ou `done` avec `answer: ""` et `ai_available: false`) ; `done` porte `ai_available` et `sources[].type` ; `source.php` répond 501 `bientot_disponible` pour tout identifiant tant que R-B-03 manque ; `file.php` sert le fichier par un repli de A tant que R-B-04 manque. Nouveaux codes §7 : `aucun_document`, `introuvable` |
 | 17/12/2026 | A | §6 (fichier partagé) : nouvel événement `tekkos:sound {name, volume?, rate?}`, émis par les séquences et joué par `audio/sound.js` |
 | 17/12/2026 | A | Palier 4 (fichier partagé) : C-05 complété par `chaos_status()` [PROPOSÉ] ; §4 : format JSON et codes de `/admin/status.php` ; nouvelle page `/galaxy.php` (liste HTML de la carte, filtres GET `type[]` et `q`). Demande `2026-12-17-C-etat-panne-simulee.md` |
+| 17/12/2026 | A | §6 (fichier partagé) : nouvel événement `tekkos:world-progress {progress}`, émis pendant le chargement du monde pour le fil de l'ouverture (M1) |

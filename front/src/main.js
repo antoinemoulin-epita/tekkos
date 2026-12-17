@@ -10,6 +10,7 @@ import { initPages } from './bridge/pages.js';
 import { initNav } from './ui/nav.js';
 import { initCopy } from './ui/copy.js';
 import { initSoundToggle } from './ui/sound-toggle.js';
+import { initOpening } from './ui/opening.js';
 // Contrôleurs de page (registerPage à l'import) : chat (flux, cadran, panneau de source) et documents (dépôt XHR).
 import './ui/chat.js';
 import './ui/upload.js';
@@ -17,6 +18,8 @@ import './ui/upload.js';
 import { startWorld } from './boot/world-loader.js';
 
 document.documentElement.classList.add('js');
+// Ouverture (M1) : la couche s'affiche avant tout le reste, une fois par session.
+initOpening();
 window.htmx = htmx;
 
 // Chaque requête htmx porte le jeton CSRF dans l'en-tête X-CSRF-Token (les formulaires ont aussi le champ _csrf).

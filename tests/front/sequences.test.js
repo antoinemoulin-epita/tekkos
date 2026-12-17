@@ -4,6 +4,22 @@
  * sauts aux étiquettes, annulation sans animation fantôme.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+// ScrollTrigger (enregistré par sequences/gsap.js) lit window.matchMedia, absent de jsdom.
+vi.hoisted(() => {
+  if (typeof window !== 'undefined' && !window.matchMedia) {
+    window.matchMedia = (query) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    });
+  }
+});
 import { Vector3 } from 'three';
 import { emit } from '../../front/src/bridge/events.js';
 import { gsap } from '../../front/src/sequences/gsap.js';

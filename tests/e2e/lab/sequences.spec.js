@@ -1,5 +1,5 @@
 /**
- * Captures des séquences M4 à M7 dans fx-lab (THE_PLAN §6, .claude/rules/tests.md) : une capture par
+ * Captures des séquences M1 à M7 dans fx-lab (THE_PLAN §6, .claude/rules/tests.md) : une capture par
  * étiquette, monde figé, données d'exemple, graine 1, niveau haute.
  *
  * Projet Playwright « gpu » seulement (Chromium avec accélération matérielle) : les références sont
@@ -12,7 +12,7 @@
  */
 import { test, expect } from '@playwright/test';
 
-const SEQUENCES = ['m04', 'm05', 'm06', 'm07'];
+const SEQUENCES = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07'];
 const OFFSET = 0.3;
 /** Réponses 4xx et 501 voulues ailleurs : aucune ici, la page fx-lab n'appelle aucun point d'entrée. */
 const TOLERATED = [];

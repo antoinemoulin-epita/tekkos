@@ -1,6 +1,14 @@
 /**
  * Régisseur des séquences (THE_PLAN §3.4, §6) : relie les événements tekkos:* de l'interface aux
- * séquences M4 à M7, qui pilotent le monde par ses API publiques.
+ * séquences M2 à M7, qui pilotent le monde par ses API publiques (M1, l'ouverture, se joue avant le monde :
+ * ui/opening.js).
+ *
+ * Palier 3 :
+ * - M2 (récit de l'accueil) : sur la page d'accueil, la timeline de m02-recit.js est pilotée par le
+ *   défilement (sequences/story.js) ; arrêtée à la navigation suivante ;
+ * - M3 (plongée) : navigation htmx de la connexion vers le tableau de bord ; toute action de l'utilisateur
+ *   (clic, touche, molette, toucher) la termine sur son état final ;
+ * - étoiles d'exemple (sequences/sample.js) : jamais sur la page d'un utilisateur connecté.
  *
  * Chargé avec le monde (import dynamique par boot/world-loader.js après world-ready), jamais dans le JS de
  * l'interface ; absent en niveau repli (pas de monde) et dans fx-lab (qui joue les séquences lui-même).
@@ -20,13 +28,18 @@ import { gsap } from './gsap.js';
 import { isNotFound, retireObjects } from './helpers.js';
 import { SEQUENCES } from './index.js';
 import { syncFinalSources } from './m05-question.js';
+import { EMPTY_SAMPLE, sample } from './sample.js';
+import { startStory } from './story.js';
 import { chooseVariant, MOBILE_MAX_WIDTH } from './timing.js';
 
 /** Objets à préparer (shaders compilés) en arrivant sur une page. */
 const PAGE_OBJECTS = Object.freeze({
+  home: ['paper', 'probe', 'threads', 'capsule'],
   chat: ['probe', 'threads', 'capsule', 'labels', 'thresholdRing'],
   documents: ['paper'],
 });
+/** Actions de l'utilisateur qui terminent M3 (le vol est décoratif). */
+const INPUT_EVENTS = Object.freeze(['pointerdown', 'keydown', 'wheel', 'touchstart']);
 /** Durée de la mise en avant d'une étoile après le survol d'une citation. */
 const CITATION_HIGHLIGHT = 1.6;
 
@@ -111,9 +124,22 @@ export function createRunContext({ world, variant, data, lab = false, root = nul
 /**
  * Lance une séquence : contexte, préparation éventuelle, timeline.
  * @param {{id: string, world: any, data: any, variant: any, lab?: boolean, root?: HTMLElement | null,
- *   report?: (name: string, detail: any) => void, silent?: () => boolean, keeps?: Array<() => void>}} options
+ *   report?: (name: string, detail: any) => void, silent?: () => boolean, keeps?: Array<() => void>,
+ *   onEnd?: (reason: 'complete' | 'finished' | 'stopped') => void}} options
+ *   onEnd : fin de l'exécution (timeline terminée, état final forcé, ou arrêt)
  */
-export function createRun({ id, world, data, variant, lab = false, root = null, report, silent, keeps }) {
+export function createRun({
+  id,
+  world,
+  data,
+  variant,
+  lab = false,
+  root = null,
+  report,
+  silent,
+  keeps,
+  onEnd,
+}) {
   const sequence = SEQUENCES[id];
   if (!sequence) throw new Error(`Séquence inconnue : ${id}`);
   const { ctx, dispose } = createRunContext({ world, variant, data, lab, root, report, silent, keeps });
@@ -145,6 +171,13 @@ export function createRun({ id, world, data, variant, lab = false, root = null, 
       const timeline = tl ?? (await run.build()).timeline;
       if (!timeline || stopped) return;
       ctx.started = true;
+      if (onEnd) {
+        const previous = timeline.eventCallback('onComplete');
+        timeline.eventCallback('onComplete', (...args) => {
+          previous?.(...args);
+          onEnd('complete');
+        });
+      }
       timeline.play();
     },
     /**
@@ -160,6 +193,7 @@ export function createRun({ id, world, data, variant, lab = false, root = null, 
       if (abandon) ctx.controls.abandon?.();
       dispose();
       if (reset !== 'none') retireObjects(world, { soft: reset === 'soft' });
+      onEnd?.('stopped');
     },
     /** Saute à la fin (état stable final) sans attendre les données manquantes, puis libère la timeline. */
     finish() {
@@ -174,6 +208,7 @@ export function createRun({ id, world, data, variant, lab = false, root = null, 
       stopped = true;
       tl.kill();
       dispose();
+      onEnd?.('finished');
     },
   };
   return run;
@@ -218,6 +253,18 @@ export function createDirector(world) {
       quality: world.quality,
     });
 
+  /**
+   * Séquence en cours, lisible par les tests de bout en bout (local seulement) : html[data-sequence] et
+   * html[data-sequence-state] (running, complete, finished, stopped).
+   * @param {string} id
+   * @param {string} stateName
+   */
+  const mark = (id, stateName) => {
+    if (!local) return;
+    html.dataset.sequence = id;
+    html.dataset.sequenceState = stateName;
+  };
+
   const flushKeeps = () => {
     for (const fn of keeps.splice(0)) fn();
   };
@@ -246,8 +293,18 @@ export function createDirector(world) {
       previous?.stop({ reset: handoff ? 'none' : 'soft' });
     }
     if (id === 'm04') flushKeeps();
-    const run = createRun({ id, world, data, variant: variant(), root: root(), report, keeps });
+    const run = createRun({
+      id,
+      world,
+      data,
+      variant: variant(),
+      root: root(),
+      report,
+      keeps,
+      onEnd: (reason) => mark(id, reason),
+    });
     current = run;
+    mark(id, 'running');
     if (id === 'm05') {
       run.ctx.controls.notFound = (retrieval) => {
         if (current === run) play('m07', { retrieval, continued: true }, { handoff: true });
@@ -342,15 +399,26 @@ export function createDirector(world) {
         world.galaxy.addStars(response.chunks, response.document, { hidden: false });
       }
     }),
-    on('navigate', ({ page: next } = {}) => {
+    on('navigate', ({ page: next, from } = {}) => {
       current?.stop({ reset: 'hard' });
       current = null;
+      stopStory();
       flushKeeps();
       known.clear();
       lastRetrieval = null;
       clearHover();
       retireObjects(world, { soft: false });
       prepareFor(next);
+      if (next === 'dashboard' && from === 'login') play('m03', {});
+      else if (root()?.dataset.auth === '1' && sample.shown) {
+        // Utilisateur connecté arrivé sans la plongée : l'exemple disparaît, les vraies étoiles suivront.
+        world.galaxy.setData(EMPTY_SAMPLE);
+        sample.shown = false;
+      }
+    }),
+    on('galaxy', () => {
+      // Données réelles (ou galaxie vide de la déconnexion) : plus aucune étoile d'exemple.
+      sample.shown = false;
     }),
   ];
 
@@ -367,6 +435,54 @@ export function createDirector(world) {
   function prepareFor(name) {
     const names = PAGE_OBJECTS[/** @type {keyof typeof PAGE_OBJECTS} */ (name ?? '')];
     if (names && canPlay()) world.prepare(names).catch(() => {});
+    if (name === 'home') startHome();
+  }
+
+  // --- M2 : récit de l'accueil, piloté par le défilement ---
+
+  /** @type {ReturnType<typeof createRun> | null} */
+  let storyRun = null;
+  /** @type {ReturnType<typeof startStory>} */
+  let story = null;
+  let storyToken = 0;
+
+  function startHome() {
+    stopStory();
+    const pageRoot = root();
+    if (!canPlay() || page() !== 'home' || !pageRoot?.querySelector('[data-home-story]')) return;
+    // L'accueil des visiteurs seulement (index.php renvoie les connectés au tableau de bord).
+    if (pageRoot.dataset.auth === '1') return;
+    const token = ++storyToken;
+    const wasSample = sample.shown;
+    const run = createRun({ id: 'm02', world, data: {}, variant: variant(), root: pageRoot });
+    storyRun = run;
+    run
+      .build()
+      .then(({ timeline }) => {
+        if (token !== storyToken || !timeline) return;
+        // Première apparition des étoiles d'exemple : fondu (aucun saut depuis la galaxie vide).
+        if (!wasSample) {
+          run.ctx.track(
+            gsap.fromTo(world.galaxy, { opacity: 0 }, { opacity: 1, duration: 0.8, ease: 'power1.out' }),
+          );
+        }
+        story = startStory({ world, root: pageRoot, timeline });
+        mark('m02', story ? story.mode() : 'stopped');
+      })
+      .catch(() => {
+        if (token === storyToken) stopStory();
+      });
+  }
+
+  function stopStory() {
+    storyToken++;
+    story?.stop();
+    story = null;
+    if (storyRun) {
+      storyRun.stop({ reset: 'hard' });
+      storyRun = null;
+      world.galaxy.opacity = 1;
+    }
   }
 
   // --- Interruptions ---
@@ -378,6 +494,11 @@ export function createDirector(world) {
     if (current.id === 'm06') return;
     finishCurrent();
   };
+  /** M3 : toute action de l'utilisateur termine la plongée sur son état final. */
+  const onInput = () => {
+    if (current?.id === 'm03' && !current.stopped) finishCurrent();
+  };
+
   /** Bouton « Arrêter » du chat : le flux est annulé sans événement ; la sonde s'efface. */
   const onClick = (event) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -466,6 +587,7 @@ export function createDirector(world) {
 
   document.addEventListener('keydown', onKeydown);
   document.addEventListener('click', onClick);
+  for (const type of INPUT_EVENTS) window.addEventListener(type, onInput, { capture: true, passive: true });
   window.addEventListener('drop', onDrop, { capture: true });
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   prepareFor(page());
@@ -475,8 +597,10 @@ export function createDirector(world) {
     dispose() {
       current?.stop({ reset: 'none' });
       current = null;
+      stopStory();
       flushKeeps();
       clearHover();
+      for (const type of INPUT_EVENTS) window.removeEventListener(type, onInput, { capture: true });
       offs.forEach((off) => off());
       offFrame();
       mm.revert();
@@ -486,6 +610,8 @@ export function createDirector(world) {
       window.removeEventListener('pointermove', onPointerMove);
       delete html.dataset.hits;
       delete html.dataset.hitsLit;
+      delete html.dataset.sequence;
+      delete html.dataset.sequenceState;
     },
   };
 }

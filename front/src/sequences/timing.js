@@ -269,3 +269,149 @@ export function m07Timings(variant) {
   const extinction = froid + d.cold;
   return { labels: { onde, echos, froid, extinction }, durations: d, end: extinction + d.fade };
 }
+
+// --- Palier 3 : ouverture (M1), récit de l'accueil (M2), plongée après connexion (M3) ---
+
+/** M1 : durée maximale de l'ouverture, attente du chargement comprise (THE_PLAN §6 M1). */
+export const OPENING_MAX = 4.5;
+/** M1 : le bouton « Passer » apparaît après 1 s. */
+export const OPENING_SKIP_DELAY = 1;
+/** M1 : clé de sessionStorage (une ouverture par session). */
+export const OPENING_KEY = 'tekkos.opening';
+
+/**
+ * M1 : faut-il jouer l'ouverture ? Une fois par session, jamais dans fx-lab (qui la joue lui-même), jamais
+ * sous un navigateur piloté (Playwright : les tests de l'interface ne doivent pas attendre 4,5 s), sauf si
+ * elle est demandée par ?opening=1 (tests de l'ouverture, démonstration).
+ * @param {{seen?: boolean, page?: string | null, webdriver?: boolean, forced?: boolean}} input
+ */
+export function shouldPlayOpening({ seen = false, page = null, webdriver = false, forced = false } = {}) {
+  if (page === 'fx-lab') return false;
+  if (forced) return true;
+  return !seen && !webdriver;
+}
+
+/**
+ * M1 : horaires. Le fil pousse de « fil » à « impact » ; à « impact », si le monde n'est pas chargé, la
+ * timeline attend au plus `maxWait` secondes (fin + attente ≤ 4,5 s). Mouvement réduit et niveau repli :
+ * logo fixe, puis fondu de 300 ms.
+ * @param {{reduced: boolean, mobile?: boolean}} variant
+ */
+export function m01Timings(variant) {
+  if (variant.reduced) {
+    const labels = { noir: 0, fil: 0, impact: 0, logo: 0, interface: 0.6 };
+    return { labels, durations: { fade: 0.3 }, end: 0.9, maxWait: 0 };
+  }
+  const labels = { noir: 0, fil: 0.5, impact: 1.9, logo: 2.35, interface: 3.3 };
+  const durations = {
+    grain: 0.5,
+    thread: 1.4,
+    flash: 0.35,
+    ray: 0.4,
+    rayStagger: 0.06,
+    letter: 0.6,
+    letterStagger: 0.08,
+    fade: 0.55,
+  };
+  const end = labels.interface + durations.fade;
+  return { labels, durations, end, maxWait: Math.max(0, Math.round((OPENING_MAX - end - 0.05) * 100) / 100) };
+}
+
+/**
+ * M1 : longueur visible du fil (0 à 1). Elle suit la vraie progression du chargement, sans dépasser
+ * l'enveloppe de la timeline (le fil « entre » dans le cadre) ; une amorce de 8 % reste visible au départ.
+ * @param {number} envelope 0 à 1, avancée de la timeline entre « fil » et « impact »
+ * @param {number} progress 0 à 1, progression réelle du chargement du monde
+ */
+export function threadLength(envelope, progress) {
+  const e = clamp01(envelope);
+  const p = clamp01(progress);
+  return Math.min(e, 0.08 + 0.92 * p);
+}
+
+/**
+ * M1 dans fx-lab : progression simulée, fonction du temps de la timeline (captures reproductibles).
+ * Atteint 1 à 1,7 s, avant l'impact.
+ * @param {number} time
+ */
+export function labLoadProgress(time) {
+  return clamp01((time - 0.3) / 1.4);
+}
+
+/** M2 : chapitres de la page d'accueil, dans l'ordre (valeurs de data-chapter-name). */
+export const STORY_CHAPTERS = Object.freeze(['documents', 'passages', 'etoiles', 'sonde', 'reponse']);
+/** M2 : durée de timeline d'un chapitre (le défilement la parcourt ; dans fx-lab, t la parcourt). */
+export const STORY_SEGMENT = 2;
+
+/** M2 : étiquettes (une par chapitre) et fin. */
+export function m02Timings() {
+  /** @type {Record<string, number>} */
+  const labels = {};
+  STORY_CHAPTERS.forEach((name, i) => {
+    labels[name] = i * STORY_SEGMENT;
+  });
+  return { labels, segment: STORY_SEGMENT, end: STORY_CHAPTERS.length * STORY_SEGMENT };
+}
+
+/**
+ * M2 : longueur de l'épingle d'un chapitre, en % de la hauteur de la fenêtre (plus courte sur mobile).
+ * @param {{mobile: boolean}} variant
+ */
+export function storyPinLength({ mobile }) {
+  return mobile ? 35 : 70;
+}
+
+/**
+ * M2 : instant de la timeline pour un défilement donné. `progresses[i]` est la progression (0 à 1) de
+ * l'épingle du chapitre i ; le dernier chapitre entamé donne l'instant.
+ * @param {number[]} progresses
+ * @param {number} [segment]
+ */
+export function storyTime(progresses, segment = STORY_SEGMENT) {
+  for (let i = progresses.length - 1; i >= 0; i--) {
+    const p = Number(progresses[i]);
+    if (p > 0) return (i + clamp01(p)) * segment;
+  }
+  return 0;
+}
+
+/**
+ * M2 en mouvement réduit : pas de scrub ; le monde saute à la fin du chapitre où l'on entre.
+ * @param {number} index chapitre (0 à 4), -1 avant le premier
+ * @param {number} [segment]
+ */
+export function storyChapterEnd(index, segment = STORY_SEGMENT) {
+  return index < 0 ? 0 : (index + 1) * segment;
+}
+
+/** M3 : attente maximale des étoiles réelles (galaxy_data.php) avant de vider la galaxie d'exemple. */
+export const REAL_STARS_TIMEOUT_MS = 2500;
+/** M3 : durée maximale (THE_PLAN §6 M3). */
+export const PLUNGE_MAX = 1.8;
+
+/**
+ * M3 : horaires. Mouvement réduit : pas de vol (la caméra saute en fondu, World s'en charge), galaxie en
+ * fondu de 0,2 s, cartes laissées telles quelles.
+ * @param {{reduced: boolean, mobile: boolean}} variant
+ */
+export function m03Timings(variant) {
+  if (variant.reduced) {
+    return {
+      labels: { dispersion: 0, cartes: 0, vol: 0, apparition: 0.2 },
+      durations: { out: 0.2, cards: 0, cardStagger: 0, fly: 0, in: 0.2 },
+      end: 0.4,
+    };
+  }
+  const fly = variant.mobile ? 1.2 : 1.5;
+  const labels = { dispersion: 0, cartes: 0.1, vol: 0.2, apparition: variant.mobile ? 0.8 : 1 };
+  const durations = { out: 0.45, cards: 0.35, cardStagger: 0.06, fly, in: variant.mobile ? 0.6 : 0.7 };
+  const end = Math.max(labels.vol + fly, labels.apparition + durations.in);
+  return { labels, durations, end };
+}
+
+/** @param {number} value */
+function clamp01(value) {
+  const v = Number(value);
+  if (!(v > 0)) return 0;
+  return v > 1 ? 1 : v;
+}

@@ -78,10 +78,10 @@ Aucun jalon du prof : travail hors cours, sans bloquer une preuve de jalon.
 
 | Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
 |---|---|---|---|---|---|---|---|
-| P3-M1-01 | Préchargeur relié au chargement réel, séquence `m01-ouverture`, bouton Passer | 3 | hors jalon | P1-05, P1-07 | à faire | 4 h | 06 |
-| P3-M2-01 | Fixtures de démonstration (annoncées), contenu des 5 chapitres | 3 | hors jalon | P1-08 | en cours (contenu des 5 chapitres fait ; fixtures de la séquence à faire) | 3 h | 06 |
-| P3-M2-02 | Séquence `m02-recit` : ScrollTrigger + Lenis, variantes mobile et mouvement réduit | 3 | hors jalon | P3-M2-01 | à faire | 6 h | 06 |
-| P3-M3-01 | Séquence `m03-plongee` : dispersion des étoiles d'exemple, vol, apparition des vraies | 3 | hors jalon | P1-08, P1-11 | à faire | 3 h | 06 |
+| P3-M1-01 | Préchargeur relié au chargement réel, séquence `m01-ouverture`, bouton Passer | 3 | hors jalon | P1-05, P1-07 | fait (couche SVG, fil relié à tekkos:world-progress, ≤ 4,5 s) | 4 h | 06 |
+| P3-M2-01 | Fixtures de démonstration (annoncées), contenu des 5 chapitres | 3 | hors jalon | P1-08 | fait (fixtures lab/fixtures réutilisées, annoncées par [data-sample-notice]) | 3 h | 06 |
+| P3-M2-02 | Séquence `m02-recit` : ScrollTrigger + Lenis, variantes mobile et mouvement réduit | 3 | hors jalon | P3-M2-01 | fait (sequences/story.js : épingles, Lenis, mouvement réduit sans scrub) | 6 h | 06 |
+| P3-M3-01 | Séquence `m03-plongee` : dispersion des étoiles d'exemple, vol, apparition des vraies | 3 | hors jalon | P1-08, P1-11 | fait (interrompue par toute action, jamais d'exemple mêlé aux vraies étoiles) | 3 h | 06 |
 | P3-SON-01 | `audio/sound.js` (Howler, sprite, sourdine), sons branchés aux séquences | 3 | hors jalon | P2-M5-07 | fait (sons créés pour le projet) | 3 h | 06 |
 | P3-IMG-01 | Images de repli par chapitre (niveau repli) | 3 | hors jalon | P3-M2-01 | fait (SVG en ligne) | 2 h | 06 |
 

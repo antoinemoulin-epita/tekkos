@@ -1,5 +1,7 @@
 /**
- * Séquences dans fx-lab (THE_PLAN §4.5) : /fx-lab.php?play=m04|m05|m06|m07&seed=1&quality=haute&data=demo&t=2.4&freeze=1
+ * Séquences dans fx-lab (THE_PLAN §4.5) : /fx-lab.php?play=m01…m07&seed=1&quality=haute&data=demo&t=2.4&freeze=1
+ * (m01 : couche de l'ouverture, chargement simulé par le temps ; m02 : t simule le défilement de l'accueil,
+ * 2 s par chapitre ; m03 : « vraies » étoiles = six documents des fixtures).
  *
  * Deux modes :
  * - déterministe (freeze, t > 0, ou saut à une étiquette) : toutes les données des fixtures sont données à
@@ -14,6 +16,7 @@ import { emit } from '../bridge/events.js';
 import { createRun } from './director.js';
 import { gsap } from './gsap.js';
 import { retireObjects } from './helpers.js';
+import { sample } from './sample.js';
 import { SEQUENCES } from './index.js';
 import { chooseVariant } from './timing.js';
 
@@ -130,6 +133,11 @@ async function build(world, id, fixtures, { deterministic, root, at }) {
  * @param {any} fixtures
  */
 function setupBefore(world, id, fixtures) {
+  // M3 a pu laisser la galaxie dispersée : état de repos avant toute séquence.
+  world.galaxy.opacity = 1;
+  world.galaxy.object3d.scale.setScalar(1);
+  // M3 : la galaxie de démonstration joue les étoiles d'exemple de l'accueil.
+  sample.shown = id === 'm03';
   if (id !== 'm06' || !fixtures.retrieval) return;
   const { galaxy } = world;
   galaxy.setRetrieval(fixtures.retrieval);
@@ -145,6 +153,12 @@ function setupBefore(world, id, fixtures) {
  */
 async function labData(id, fixtures, { deterministic }) {
   switch (id) {
+    case 'm01':
+      return {};
+    case 'm02':
+      return { galaxy: base ?? undefined, retrieval: fixtures.retrieval, ingest: fixtures.ingest };
+    case 'm03':
+      return { real: realSubset(base) };
     case 'm04': {
       const { ingest } = fixtures;
       return deterministic ? { type: ingest.document.type, ingest } : { type: ingest.document.type };
@@ -168,6 +182,17 @@ async function labData(id, fixtures, { deterministic }) {
     default:
       return {};
   }
+}
+
+/**
+ * M3 dans fx-lab : « vraies » étoiles d'un utilisateur, ici les six premiers documents des fixtures.
+ * @param {any} data
+ */
+function realSubset(data) {
+  if (!data) return { version: 1, layout: 'constellations', documents: [], stars: [] };
+  const documents = data.documents.slice(0, 6);
+  const ids = new Set(documents.map((d) => d.id));
+  return { ...data, documents, stars: data.stars.filter((s) => ids.has(s.document_id)) };
 }
 
 /** Réponse d'exemple (inventée, liée aux fixtures) découpée en morceaux comme un flux réel. */
