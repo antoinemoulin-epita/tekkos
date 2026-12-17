@@ -9,6 +9,13 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 
+import { clearRateLimits } from './helpers/comptes.js';
+
+// Les limites de débit (questions, dépôts) cumulent sur toute la suite : on les remet à zéro avant chaque test.
+test.beforeEach(() => {
+  clearRateLimits();
+});
+
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 const ALICE = {
   email: process.env.TEKKOS_ALICE_EMAIL ?? 'alice@tekkos.test',

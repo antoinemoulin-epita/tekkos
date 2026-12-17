@@ -8,6 +8,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import {
+  clearRateLimits,
   ADMIN,
   ALICE,
   BRUNO,
@@ -26,6 +27,11 @@ import {
   watchConsole,
   horizontalOverflow,
 } from './helpers/comptes.js';
+
+// Les limites de débit (questions, dépôts) cumulent sur toute la suite : on les remet à zéro avant chaque test.
+test.beforeEach(() => {
+  clearRateLimits();
+});
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 const ADMIN_PAGES = [

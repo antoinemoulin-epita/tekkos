@@ -7,7 +7,12 @@
  */
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
-import { ALICE, BRUNO, login, watchConsole } from './helpers/comptes.js';
+import { clearRateLimits, ALICE, BRUNO, login, watchConsole } from './helpers/comptes.js';
+
+// Les limites de débit (questions, dépôts) cumulent sur toute la suite : on les remet à zéro avant chaque test.
+test.beforeEach(() => {
+  clearRateLimits();
+});
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 const TECHNICAL = /Exception|SQLSTATE|\.php:\d+|Stack trace/;
@@ -142,7 +147,8 @@ test('dépôt XHR, flux SSE, passage et fichier : formats du contrat et droits',
     const sourceStatus = source.status();
     expect([200, 501]).toContain(sourceStatus);
     if (sourceStatus === 501) expect((await source.json()).error).toBe('bientot_disponible');
-    else expect(await source.json()).toMatchObject({ chunk_id: ours.chunk_id, document_id: ours.document_id });
+    else
+      expect(await source.json()).toMatchObject({ chunk_id: ours.chunk_id, document_id: ours.document_id });
 
     // file.php : le fichier d'Alice, avec les en-têtes de sécurité.
     const file = await page.request.get(`/file.php?doc=${docId}`);

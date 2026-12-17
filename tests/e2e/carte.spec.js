@@ -13,6 +13,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  clearRateLimits,
   ALICE,
   BRUNO,
   horizontalOverflow,
@@ -20,6 +21,11 @@ import {
   openMenuIfNeeded,
   watchConsole,
 } from './helpers/comptes.js';
+
+// Les limites de débit (questions, dépôts) cumulent sur toute la suite : on les remet à zéro avant chaque test.
+test.beforeEach(() => {
+  clearRateLimits();
+});
 
 const FIXTURES = path.join(import.meta.dirname, 'fixtures');
 const STAMP = `carte-${Date.now()}`;

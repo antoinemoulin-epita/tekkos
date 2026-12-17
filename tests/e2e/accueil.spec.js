@@ -11,7 +11,12 @@
 import { execFileSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { ALICE, horizontalOverflow, login, watchConsole } from './helpers/comptes.js';
+import { clearRateLimits, ALICE, horizontalOverflow, login, watchConsole } from './helpers/comptes.js';
+
+// Les limites de débit (questions, dépôts) cumulent sur toute la suite : on les remet à zéro avant chaque test.
+test.beforeEach(() => {
+  clearRateLimits();
+});
 
 const CHAPTERS = [
   'Vos documents',
