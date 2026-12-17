@@ -22,6 +22,10 @@ $htmxConfig = [
     'allowEval' => false,
     'includeIndicatorStyles' => false,
     'selfRequestsOnly' => true,
+    // Aucun instantané de page dans sessionStorage : sinon htmx y garde le HTML des pages visitées (documents,
+    // réponses, profil) et le réaffiche au retour arrière, même après la déconnexion. Avec 0, htmx 2.0.11 vide
+    // ce cache et redemande la page au serveur, qui applique la session et les droits.
+    'historyCacheSize' => 0,
     // Sans « style » : htmx recopierait l'attribut style des anciens éléments par setAttribute,
     // ce que la CSP stricte (style-src 'self') bloque et signale dans la console.
     'attributesToSettle' => ['class', 'width', 'height'],

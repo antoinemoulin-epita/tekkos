@@ -1,12 +1,10 @@
 <?php
 /**
- * @var string $firstName
  * @var string $loginUrl
  * @var string $forgotUrl
  */
 ?>
-<?= $firstName !== '' ? 'Bonjour ' . $firstName . ',' : 'Bonjour,' ?>
-
+Bonjour,
 
 Quelqu'un a essayé de créer un compte Tekkos avec votre adresse e-mail. Votre compte existe déjà : rien n'a été modifié.
 

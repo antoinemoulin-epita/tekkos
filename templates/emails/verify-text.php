@@ -1,13 +1,11 @@
 <?php
 /**
- * @var string $firstName
  * @var string $link
  * @var int $hours
  * @var bool $expires
  */
 ?>
-<?= $firstName !== '' ? 'Bonjour ' . $firstName . ',' : 'Bonjour,' ?>
-
+Bonjour,
 
 Merci de votre inscription. Pour activer votre compte, ouvrez ce lien :
 

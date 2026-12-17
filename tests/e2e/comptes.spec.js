@@ -2,6 +2,9 @@
  * Comptes (P0-08 à P0-11) : inscription avec lecture du lien dans Mailpit, validation à usage unique,
  * messages neutres, mot de passe oublié de bout en bout, profil et changement de mot de passe,
  * jeton API créé, affiché une fois puis utilisé avec curl sur /api.php/documents.
+ * Sécurité : validation du lien avec le mot de passe (S1), limitation qui résiste au changement de cookie (S2),
+ * sessions fermées après un changement de mot de passe (S3), mot de passe exigé pour un jeton (S4),
+ * limites d'envoi d'e-mails par adresse (S5). Les compteurs du limiteur sont vidés avant chaque test.
  *
  * Comptes jetables (adresse unique en @tekkos.test, mot de passe aléatoire), supprimés à la fin.
  * Mailpit doit tourner (docker compose -f infra/dev/compose.yaml up -d).
@@ -12,6 +15,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { waitForMail, countMails, linkFrom } from './helpers/mailpit.js';
 import {
   ALICE,
+  clearRateLimits,
   createAccount,
   deleteAccounts,
   expireResetLink,
@@ -30,6 +34,7 @@ const created = [];
 let consoleErrors = [];
 
 test.beforeEach(async ({ page }) => {
+  clearRateLimits();
   consoleErrors = watchConsole(page);
 });
 
@@ -93,9 +98,13 @@ test.describe('inscription', () => {
     const mail = await waitForMail(account.email, 'Validez votre adresse', { since });
     const link = linkFrom(mail, '/verify.php');
     expect(mail.HTML).toContain('Valider mon adresse');
+    // Le prénom saisi à l'inscription n'est pas repris dans un e-mail envoyé à une adresse non validée.
+    expect(mail.Text).not.toContain('Carla');
+    expect(mail.Text).toContain('Bonjour,');
 
     await page.goto(link);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Valider votre adresse e-mail');
+    await page.getByLabel("Mot de passe choisi à l'inscription").fill(account.password);
     await page.getByRole('button', { name: 'Valider mon adresse' }).click();
     await expect(page).toHaveURL(/\/login\.php$/);
     await expect(page.locator('[data-flash]')).toContainText('Votre adresse e-mail est validée');
@@ -107,6 +116,48 @@ test.describe('inscription', () => {
 
     await login(page, account);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Bonjour, Carla');
+  });
+
+  test('le lien de validation exige le mot de passe choisi à l’inscription (S1)', async ({ page }) => {
+    // Scénario : quelqu'un inscrit l'adresse d'une autre personne avec son propre mot de passe.
+    // La titulaire reçoit le lien mais ne connaît pas ce mot de passe : elle ne peut pas valider ce compte.
+    const victim = { email: uniqueEmail('victime'), password: randomPassword() };
+    created.push(victim.email);
+    const since = now();
+    await page.goto('/register.php');
+    await fillRegister(page, {
+      first: 'Intrus',
+      last: 'Test',
+      email: victim.email,
+      password: victim.password,
+    });
+    await expect(page).toHaveURL(/\/verify\.php\?sent=1$/);
+
+    const link = linkFrom(await waitForMail(victim.email, 'Validez votre adresse', { since }), '/verify.php');
+    await page.goto(link);
+    const field = page.getByLabel("Mot de passe choisi à l'inscription");
+    await field.fill('pas-le-mot-de-passe-choisi');
+    await page.getByRole('button', { name: 'Valider mon adresse' }).click();
+    await expect(page.locator('#password-error')).toHaveText('Mot de passe incorrect.');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAttribute('aria-describedby', 'password-error');
+    await expect(field).toHaveValue('');
+
+    // Le compte reste non validé.
+    await submitLogin(page, victim);
+    await expect(page.getByRole('alert')).toContainText("n'est pas encore validée");
+
+    // Sans le mot de passe, un POST direct est refusé lui aussi.
+    const token = new URL(link).searchParams.get('token') ?? '';
+    const direct = await postForm(page.request, link, '/verify.php', { action: 'confirm', token });
+    expect(direct.status()).toBe(422);
+
+    // Le lien reste valable pour la personne qui connaît le mot de passe.
+    await page.goto(link);
+    await page.getByLabel("Mot de passe choisi à l'inscription").fill(victim.password);
+    await page.getByRole('button', { name: 'Valider mon adresse' }).click();
+    await expect(page).toHaveURL(/\/login\.php$/);
+    await expect(page.locator('[data-flash]')).toContainText('Votre adresse e-mail est validée');
   });
 
   test('adresse déjà prise : même message, et le titulaire est prévenu par e-mail', async ({ page }) => {
@@ -124,6 +175,7 @@ test.describe('inscription', () => {
     const mail = await waitForMail(ALICE.email, 'Tentative de création de compte', { since });
     expect(mail.Text).toContain("Quelqu'un a essayé de créer un compte");
     expect(mail.Text).not.toMatch(/token=/);
+    expect(mail.Text).not.toContain('Intrus');
   });
 
   test('les erreurs sont signalées champ par champ, sans réafficher le mot de passe', async ({ page }) => {
@@ -224,6 +276,25 @@ test.describe('mot de passe oublié', () => {
     expect(await countMails(unknown, { since })).toBe(0);
   });
 
+  test('un seul e-mail par minute vers une adresse, même avec un autre cookie (S5)', async ({
+    playwright,
+  }) => {
+    const account = freshAccount('limite-mail');
+    const since = now();
+    for (let i = 0; i < 3; i++) {
+      const context = await playwright.request.newContext();
+      try {
+        const response = await postForm(context, '/forgot.php', '/forgot.php', { email: account.email });
+        expect(response.status(), `demande ${i + 1}`).toBe(303);
+      } finally {
+        await context.dispose();
+      }
+    }
+    await waitForMail(account.email, 'Réinitialisez votre mot de passe', { since });
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(await countMails(account.email, { since })).toBe(1);
+  });
+
   test('un faux jeton de réinitialisation est refusé sans message technique', async ({ request }) => {
     for (const token of ['abc', 'f'.repeat(64), '<script>']) {
       const response = await request.get(`/reset.php?token=${encodeURIComponent(token)}`);
@@ -262,6 +333,7 @@ test.describe('profil', () => {
 
     // La session reste ouverte après le changement.
     await page.goto('/dashboard.php');
+    await expect(page).toHaveURL(/\/dashboard\.php$/);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Bonjour, Camille');
 
     await logoutFromMenu(page);
@@ -301,6 +373,7 @@ test.describe('profil', () => {
 
     const mail = await waitForMail(newEmail, 'Confirmez votre nouvelle adresse', { since });
     await page.goto(linkFrom(mail, '/verify.php'));
+    await page.getByLabel('Mot de passe de votre compte').fill(account.password);
     await page.getByRole('button', { name: 'Confirmer ma nouvelle adresse' }).click();
     await expect(page).toHaveURL(/\/profile\.php$/);
     await expect(page.locator('[data-flash]')).toContainText('Votre nouvelle adresse e-mail est confirmée');
@@ -311,6 +384,61 @@ test.describe('profil', () => {
   });
 });
 
+test.describe('sessions et limitation', () => {
+  test('un changement de mot de passe ferme les autres sessions du compte (S3)', async ({
+    browser,
+    page,
+  }) => {
+    const account = freshAccount('autres-sessions');
+    await login(page, account);
+    const other = await browser.newContext();
+    try {
+      const otherPage = await other.newPage();
+      await login(otherPage, account);
+
+      const newPassword = randomPassword();
+      await page.goto('/profile.php');
+      await page.getByLabel('Mot de passe actuel').first().fill(account.password);
+      await page.getByLabel('Nouveau mot de passe', { exact: true }).fill(newPassword);
+      await page.getByLabel('Confirmez le nouveau mot de passe').fill(newPassword);
+      await page.getByRole('button', { name: 'Changer le mot de passe' }).click();
+      await expect(page.locator('[data-flash]')).toContainText('Votre mot de passe a été modifié.');
+
+      await otherPage.goto('/dashboard.php');
+      await expect(otherPage).toHaveURL(/\/login\.php$/);
+      await expect(otherPage.locator('[data-flash]')).toContainText('Votre session a été fermée');
+
+      await page.goto('/dashboard.php');
+      await expect(page).toHaveURL(/\/dashboard\.php$/);
+    } finally {
+      await other.close();
+    }
+  });
+
+  test('changer de cookie ne contourne plus la limitation de connexion (S2)', async ({ playwright }) => {
+    const email = uniqueEmail('force-brute');
+    const statuses = [];
+    for (let i = 0; i < 6; i++) {
+      const context = await playwright.request.newContext();
+      try {
+        const response = await postForm(context, '/login.php', '/login.php', {
+          email,
+          password: 'mauvais-mot-de-passe-123',
+        });
+        statuses.push(response.status());
+        if (response.status() === 429) {
+          expect(Number(response.headers()['retry-after'])).toBeGreaterThan(0);
+          expect(await response.text()).toContain('Trop de tentatives de connexion');
+        }
+      } finally {
+        await context.dispose();
+      }
+    }
+    expect(statuses.slice(0, 4)).toEqual([422, 422, 422, 422]);
+    expect(statuses[5]).toBe(429);
+  });
+});
+
 test.describe('jetons API', () => {
   test('jeton créé, affiché une seule fois, utilisé avec curl @responsive', async ({ page, baseURL }) => {
     const account = freshAccount('jeton');
@@ -318,7 +446,15 @@ test.describe('jetons API', () => {
     await page.goto('/tokens.php');
     await expect(page.locator('#page')).toHaveAttribute('hx-history', 'false');
     await expect(page.getByText('curl -H "Authorization: Bearer VOTRE_JETON"')).toBeVisible();
+    await expect(page.getByText('Un jeton créé ne peut pas encore être révoqué')).toBeVisible();
 
+    // Le mot de passe actuel est exigé (S4).
+    await page.getByLabel('Mot de passe actuel').fill('pas-le-bon-mot-de-passe');
+    await page.getByRole('button', { name: 'Créer un jeton' }).click();
+    await expect(page.locator('#current_password-error')).toHaveText('Mot de passe actuel incorrect.');
+    await expect(page.locator('#new-token')).toHaveCount(0);
+
+    await page.getByLabel('Mot de passe actuel').fill(account.password);
     await page.getByRole('button', { name: 'Créer un jeton' }).click();
     const tokenBox = page.locator('#new-token');
     await expect(tokenBox).toBeVisible();
@@ -358,6 +494,7 @@ test.describe('jetons API', () => {
     const account = freshAccount('copie');
     await login(page, account);
     await page.goto('/tokens.php');
+    await page.getByLabel('Mot de passe actuel').fill(account.password);
     await page.getByRole('button', { name: 'Créer un jeton' }).click();
     const token = ((await page.locator('#new-token').textContent()) ?? '').trim();
     await page.getByRole('button', { name: 'Copier le jeton' }).click();

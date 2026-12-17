@@ -16,18 +16,29 @@ declare(strict_types=1);
  * Colonnes optionnelles (R-B-08), utilisées dès qu'elles existent :
  * - verify_expires : sans elle, le lien de validation n'expire pas (il reste à usage unique) ;
  * - pending_email : sans elle, le changement d'adresse est désactivé (« bientôt disponible ») ;
- * - password_changed_at : sans elle, seule la session courante est régénérée après un changement.
+ * - password_changed_at : sans elle, les autres sessions sont fermées grâce à l'empreinte du haché (auth.php).
+ *
+ * Limites d'envoi (limiteur de fichiers, rate_limit.php), quel que soit le chemin (inscription, adresse déjà
+ * prise, renvoi du lien, réinitialisation, changement d'adresse) : 1 e-mail par minute et 5 par 24 h vers une
+ * même adresse, 10 envois par heure depuis une même IP. Au-delà, rien n'est envoyé ni modifié, et la page
+ * affiche le même message neutre.
  */
 
 require_once __DIR__ . '/users.php';
 require_once __DIR__ . '/validation.php';
 require_once __DIR__ . '/throttle.php';
 require_once __DIR__ . '/mail.php';
+require_once __DIR__ . '/rate_limit.php';
 
 const VERIFY_TOKEN_HOURS = 48;
 const RESET_TOKEN_MINUTES = 60;
 const MAIL_COOLDOWN_SECONDS = 60;
 const ACCOUNT_TOKEN_PATTERN = '/^[a-f0-9]{64}$/';
+const MAIL_TO_MINUTE_MAX = 1;
+const MAIL_TO_DAY_MAX = 5;
+const MAIL_IP_HOUR_MAX = 10;
+/** Durée minimale des réponses d'inscription, de renvoi du lien et de mot de passe oublié (millisecondes). */
+const ACCOUNT_MIN_RESPONSE_MS = 600;
 
 /* ---------- Jetons ---------- */
 
@@ -81,6 +92,36 @@ function mail_cooldown_start(string $kind, ?int $now = null): void
     $_SESSION['mail_cooldown'][$kind] = $now ?? time();
 }
 
+/* ---------- Limites d'envoi indépendantes de la session ---------- */
+
+/**
+ * Réserve un envoi d'e-mail vers $email. Renvoie false (rien n'est compté) si l'une des limites est atteinte :
+ * 1 par minute et 5 par 24 h vers cette adresse, 10 par heure depuis l'IP du client.
+ */
+function mail_quota_take(string $email, ?int $now = null): bool
+{
+    $ip = client_ip();
+    if (rate_limit_peek('mail_to_minute', $email, MAIL_TO_MINUTE_MAX, 60, $now)
+        || rate_limit_peek('mail_to_day', $email, MAIL_TO_DAY_MAX, 86_400, $now)
+        || rate_limit_peek('mail_ip', $ip, MAIL_IP_HOUR_MAX, 3_600, $now)) {
+        return false;
+    }
+    rate_limit_hit('mail_to_minute', $email, MAIL_TO_MINUTE_MAX, 60, $now);
+    rate_limit_hit('mail_to_day', $email, MAIL_TO_DAY_MAX, 86_400, $now);
+    rate_limit_hit('mail_ip', $ip, MAIL_IP_HOUR_MAX, 3_600, $now);
+
+    return true;
+}
+
+/**
+ * Durée de réponse minimale des actions qui pourraient révéler l'existence d'une adresse par leur temps
+ * (inscription, renvoi du lien, mot de passe oublié). À appeler sur tous les chemins, avant la réponse.
+ */
+function account_pad_response(): void
+{
+    pad_response_time(request_start_time(), ACCOUNT_MIN_RESPONSE_MS);
+}
+
 /* ---------- Inscription et validation ---------- */
 
 /**
@@ -89,9 +130,10 @@ function mail_cooldown_start(string $kind, ?int $now = null): void
  * Adresse déjà prise par un compte validé : rien n'est modifié, le titulaire est prévenu par e-mail.
  * Adresse prise par un compte jamais validé : nom, mot de passe et jeton sont remplacés par cette inscription
  * (la dernière inscription gagne, l'ancien lien ne marche plus) et le lien part à l'adresse.
+ * Limite d'envoi atteinte (mail_quota_take) : rien n'est créé, modifié ni envoyé (statut limited).
  * Dans tous les cas la page affiche le même message : elle ne révèle pas si l'adresse existe.
  *
- * @return array{status: 'created'|'renewed'|'exists', user_id: int}
+ * @return array{status: 'created'|'renewed'|'exists'|'limited', user_id: ?int}
  */
 function account_register(string $firstName, string $lastName, string $email, string $password): array
 {
@@ -99,6 +141,9 @@ function account_register(string $firstName, string $lastName, string $email, st
     $hash = password_hash($password, PASSWORD_DEFAULT);
     $token = account_token_create();
     $existing = find_user_by_email($email);
+    if (!mail_quota_take($email)) {
+        return ['status' => 'limited', 'user_id' => $existing !== null ? (int) $existing['id'] : null];
+    }
 
     if ($existing === null) {
         try {
@@ -109,7 +154,7 @@ function account_register(string $firstName, string $lastName, string $email, st
             $stmt->execute([$email, $hash, $firstName, $lastName, $token['hash']]);
             $userId = (int) db()->lastInsertId();
             account_set_verify_expiry($userId);
-            account_send_verify_mail($email, $firstName, $token['token']);
+            account_send_verify_mail($email, $token['token']);
 
             return ['status' => 'created', 'user_id' => $userId];
         } catch (PDOException $error) {
@@ -131,13 +176,12 @@ function account_register(string $firstName, string $lastName, string $email, st
             . ' WHERE id = ? AND is_verified = 0'
         );
         $stmt->execute([$hash, $firstName, $lastName, $token['hash'], $userId]);
-        account_send_verify_mail($email, $firstName, $token['token']);
+        account_send_verify_mail($email, $token['token']);
 
         return ['status' => 'renewed', 'user_id' => $userId];
     }
 
     send_template_mail($email, 'Tentative de création de compte sur Tekkos', 'register-exists', [
-        'firstName' => (string) ($existing['first_name'] ?? ''),
         'loginUrl' => app_url() . '/login.php',
         'forgotUrl' => app_url() . '/forgot.php',
     ]);
@@ -154,10 +198,13 @@ function account_set_verify_expiry(int $userId): void
     $stmt->execute([$userId]);
 }
 
-function account_send_verify_mail(string $email, string $firstName, string $token): bool
+/**
+ * Lien de validation. Pas de prénom dans cet e-mail : il a été choisi par la personne qui s'inscrit,
+ * qui n'est peut-être pas la titulaire de l'adresse (texte imposé à un tiers).
+ */
+function account_send_verify_mail(string $email, string $token): bool
 {
     return send_template_mail($email, 'Validez votre adresse e-mail', 'verify', [
-        'firstName' => $firstName,
         'link' => account_link('/verify.php', $token),
         'hours' => VERIFY_TOKEN_HOURS,
         'expires' => users_has_column('verify_expires'),
@@ -241,13 +288,52 @@ function account_confirm_token(mixed $token): array
 }
 
 /**
+ * Validation d'un lien avec le mot de passe du compte (constat S1).
+ *
+ * Une inscription sur une adresse jamais validée remplace le mot de passe : sans ce contrôle, quelqu'un pourrait
+ * s'inscrire avec l'adresse d'une autre personne, qui validerait d'un clic un compte dont il connaît le mot de passe.
+ * Exiger le mot de passe prouve que la personne qui clique est celle qui l'a choisi. Les échecs sont comptés
+ * comme des échecs de connexion (account_check_current_password).
+ *
+ * Statuts : ceux de account_confirm_token, plus wrong_password et throttled (voir wait).
+ * kind : register ou email_change, pour réafficher le bon formulaire.
+ *
+ * @return array{status: string, user_id: ?int, wait: int, kind: string}
+ */
+function account_confirm_with_password(mixed $token, string $password): array
+{
+    $account = account_find_by_verify_token($token);
+    if ($account === null) {
+        return ['status' => 'invalid', 'user_id' => null, 'wait' => 0, 'kind' => 'register'];
+    }
+    $kind = account_verify_kind($account);
+    $check = account_check_current_password($account['id'], $password);
+    if ($check['status'] !== 'ok') {
+        return [
+            'status' => $check['status'] === 'throttled' ? 'throttled' : 'wrong_password',
+            'user_id' => $account['id'],
+            'wait' => $check['wait'],
+            'kind' => $kind,
+        ];
+    }
+
+    return account_confirm_token($token) + ['wait' => 0, 'kind' => $kind];
+}
+
+/** register (validation d'une inscription) ou email_change (confirmation d'une nouvelle adresse). */
+function account_verify_kind(array $account): string
+{
+    return $account['is_verified'] && $account['pending_email'] !== null ? 'email_change' : 'register';
+}
+
+/**
  * Renvoie un lien de validation à un compte actif non validé. Renvoie l'id du compte si un e-mail est parti.
- * Avec verify_expires, un seul envoi par minute et par compte, même si le cookie de session est jeté.
+ * Limites d'envoi vérifiées avant de remplacer le jeton : un renvoi refusé ne casse pas le lien déjà envoyé.
  */
 function account_resend_verification(string $email): ?int
 {
     $user = find_user_by_email($email);
-    if ($user === null || (bool) $user['is_verified'] || !(bool) $user['is_active']) {
+    if ($user === null || (bool) $user['is_verified'] || !(bool) $user['is_active'] || !mail_quota_take($email)) {
         return null;
     }
     $token = account_token_create();
@@ -261,7 +347,7 @@ function account_resend_verification(string $email): ?int
     if ($stmt->rowCount() !== 1) {
         return null;
     }
-    account_send_verify_mail($email, (string) ($user['first_name'] ?? ''), $token['token']);
+    account_send_verify_mail($email, $token['token']);
 
     return (int) $user['id'];
 }
@@ -276,7 +362,7 @@ function account_resend_verification(string $email): ?int
 function account_request_reset(string $email): ?int
 {
     $user = find_user_by_email($email);
-    if ($user === null || !(bool) $user['is_active'] || !(bool) $user['is_verified']) {
+    if ($user === null || !(bool) $user['is_active'] || !(bool) $user['is_verified'] || !mail_quota_take($email)) {
         return null;
     }
     $token = account_token_create();
@@ -379,15 +465,13 @@ function account_check_current_password(int $userId, string $password): array
 
 /**
  * Change le mot de passe d'un utilisateur connecté (ancien mot de passe déjà vérifié).
- * Renvoie la nouvelle empreinte à garder en session (les autres sessions du compte seront fermées).
+ * Les autres sessions du compte seront fermées ; la page appelle ensuite session_remember_password()
+ * pour garder la session courante ouverte.
  */
-function account_change_password(int $userId, string $newPassword): string
+function account_change_password(int $userId, string $newPassword): void
 {
     $stmt = db()->prepare('UPDATE users SET password_hash = ?' . password_changed_set_sql() . ' WHERE id = ?');
     $stmt->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
-    $user = find_user_by_id($userId);
-
-    return $user === null ? '' : user_password_stamp($user);
 }
 
 /** Vrai si le changement d'adresse e-mail est disponible (colonne pending_email, R-B-08). */
@@ -404,7 +488,7 @@ function email_change_available(): bool
  */
 function account_request_email_change(int $userId, string $newEmail): bool
 {
-    if (!email_change_available() || find_user_by_email($newEmail) !== null) {
+    if (!email_change_available() || find_user_by_email($newEmail) !== null || !mail_quota_take($newEmail)) {
         return false;
     }
     $user = find_user_by_id($userId);

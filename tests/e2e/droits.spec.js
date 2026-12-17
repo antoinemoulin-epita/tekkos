@@ -15,9 +15,9 @@ import {
   ADMIN,
   ALICE,
   BRUNO,
+  clearRateLimits,
   createAccount,
   deleteAccounts,
-  hasUserColumn,
   login,
   postForm,
   randomPassword,
@@ -30,6 +30,11 @@ import { linkFrom, waitForMail } from './helpers/mailpit.js';
 
 const created = [];
 let consoleErrors = [];
+
+// Compteurs du limiteur vidés une fois : les suites précédentes (même IP) ne doivent pas bloquer celle-ci.
+test.beforeAll(() => {
+  clearRateLimits();
+});
 
 test.beforeEach(async ({ page }) => {
   consoleErrors = watchConsole(page);
@@ -138,6 +143,7 @@ test.describe('pages de compte', () => {
       (await page.getByText('La liste et la révocation des jetons arrivent bientôt').count()) > 0,
       'list_api_tokens() et revoke_api_token() pas encore livrées (R-B-06)',
     );
+    await page.getByLabel('Mot de passe actuel').fill(ALICE.password);
     await page.getByRole('button', { name: 'Créer un jeton' }).click();
     const aliceTokenId = await page.locator('input[name="token_id"]').first().getAttribute('value');
     expect(aliceTokenId).toMatch(/^\d+$/);
@@ -169,11 +175,8 @@ test.describe('pages de compte', () => {
 });
 
 test.describe('sessions après réinitialisation', () => {
+  // Fonctionne sans la colonne password_changed_at : la session garde une empreinte du haché du mot de passe.
   test('une réinitialisation ferme les autres sessions du compte', async ({ browser, page }) => {
-    test.skip(
-      !hasUserColumn('password_changed_at'),
-      'colonne password_changed_at absente (R-B-12) : seule la session courante est régénérée',
-    );
     const account = freshAccount('sessions');
     await login(page, account);
 

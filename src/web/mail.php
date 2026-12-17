@@ -97,6 +97,22 @@ function send_mail(string $to, string $subject, string $html, string $text): boo
     }
 }
 
+/** Longueur maximale du prénom repris dans un e-mail. */
+const MAIL_FIRST_NAME_MAX = 50;
+
+/**
+ * Prénom tel qu'il apparaît dans un e-mail : une seule ligne (sauts de ligne et caractères de contrôle
+ * remplacés par une espace) et 50 caractères au plus. Le prénom est saisi librement : sans cela, il pourrait
+ * ajouter des lignes au texte de l'e-mail ou y glisser un long message.
+ */
+function mail_first_name(string $firstName): string
+{
+    $line = preg_replace('/[\p{C}\s]+/u', ' ', $firstName);
+    $line = trim(is_string($line) ? $line : '');
+
+    return rtrim(mb_substr($line, 0, MAIL_FIRST_NAME_MAX));
+}
+
 /**
  * Envoie un e-mail à partir des gabarits templates/emails/<nom>.php (HTML, inséré dans emails/layout)
  * et templates/emails/<nom>-text.php (texte brut). $template est choisi par le code, jamais par le navigateur.
@@ -104,6 +120,9 @@ function send_mail(string $to, string $subject, string $html, string $text): boo
 function send_template_mail(string $to, string $subject, string $template, array $data = []): bool
 {
     try {
+        if (array_key_exists('firstName', $data)) {
+            $data['firstName'] = mail_first_name((string) $data['firstName']);
+        }
         $data += ['subject' => $subject, 'appUrl' => app_url()];
         $body = render_to_string('emails/' . $template, $data);
         $html = render_to_string('emails/layout', ['body' => $body] + $data);

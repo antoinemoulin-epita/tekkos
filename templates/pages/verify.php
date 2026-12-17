@@ -8,6 +8,7 @@
  * @var string $email adresse saisie pour le renvoi
  * @var string|null $formError
  * @var string|null $emailError
+ * @var string|null $passwordError erreur du mot de passe demandé à la confirmation
  */
 
 $headings = [
@@ -22,7 +23,11 @@ $headings = [
         <header>
             <h1 class="text-4xl"><?= e($headings[$state] ?? $headings['resend']) ?></h1>
             <?php if ($state === 'confirm') : ?>
-                <p>Dernière étape : confirmez que cette adresse vous appartient.</p>
+                <?php if ($kind === 'email_change') : ?>
+                    <p>Dernière étape : saisissez le mot de passe de votre compte pour confirmer cette adresse.</p>
+                <?php else : ?>
+                    <p>Dernière étape : saisissez le mot de passe choisi à l'inscription. Si vous n'avez pas créé ce compte, ignorez ce lien.</p>
+                <?php endif; ?>
             <?php elseif ($state === 'invalid') : ?>
                 <p>Ce lien a déjà été utilisé, a expiré, ou n'est pas complet. Demandez-en un nouveau ci-dessous.</p>
             <?php elseif ($state === 'sent') : ?>
@@ -37,6 +42,7 @@ $headings = [
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="confirm">
                     <input type="hidden" name="token" value="<?= e($token) ?>">
+                    <?= partial('form-field', ['name' => 'password', 'label' => $kind === 'email_change' ? 'Mot de passe de votre compte' : 'Mot de passe choisi à l\'inscription', 'type' => 'password', 'error' => $passwordError, 'autocomplete' => 'current-password', 'maxlength' => PASSWORD_MAX]) ?>
                     <button type="submit" class="btn w-full" data-size="lg">
                         <?= $kind === 'email_change' ? 'Confirmer ma nouvelle adresse' : 'Valider mon adresse' ?>
                     </button>

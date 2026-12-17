@@ -97,6 +97,17 @@ function user_password_stamp(array $user): string
     return $value === null ? '' : (string) $value;
 }
 
+/**
+ * Empreinte du haché du mot de passe, gardée en session à la connexion.
+ * Fonctionne sans la colonne password_changed_at : dès que le haché change en base (changement ou
+ * réinitialisation du mot de passe), l'empreinte ne correspond plus et les autres sessions sont fermées.
+ * On garde un sha256 du haché, pas le haché lui-même, pour ne rien laisser d'utile dans les fichiers de session.
+ */
+function user_password_fingerprint(array $user): string
+{
+    return hash('sha256', (string) ($user['password_hash'] ?? ''));
+}
+
 /** Note l'heure de la dernière connexion (si la colonne last_login_at existe). */
 function touch_last_login(int $userId): void
 {

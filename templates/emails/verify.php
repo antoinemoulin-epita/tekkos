@@ -1,15 +1,14 @@
 <?php
 /**
- * Lien de validation d'une nouvelle inscription.
+ * Lien de validation d'une nouvelle inscription. Pas de prénom : il a été saisi par la personne qui s'inscrit,
+ * qui n'est peut-être pas la titulaire de l'adresse.
  *
- * @var string $firstName
  * @var string $link
  * @var int $hours
  * @var bool $expires
  */
-$hello = $firstName !== '' ? 'Bonjour ' . $firstName . ',' : 'Bonjour,';
 ?>
-<p style="margin:0 0 16px;"><?= e($hello) ?></p>
+<p style="margin:0 0 16px;">Bonjour,</p>
 <p style="margin:0 0 16px;">Merci de votre inscription. Pour activer votre compte, validez votre adresse e-mail :</p>
 <p style="margin:0 0 24px;">
     <a href="<?= e($link) ?>" style="display:inline-block;padding:12px 20px;background:#1a1d24;color:#ffffff;text-decoration:none;border-radius:6px;">Valider mon adresse</a>

@@ -22,7 +22,7 @@ const LOGIN_PASSWORD_MAX_BYTES = 1024;
 
 /**
  * Utilisateur connecté (relu en base à chaque requête), ou null.
- * Un compte supprimé, désactivé ou dont le mot de passe a changé ailleurs (réinitialisation)
+ * Un compte supprimé, désactivé ou dont le mot de passe a changé ailleurs (changement, réinitialisation)
  * entre deux requêtes perd sa session ici.
  */
 function current_user(): ?array
@@ -46,12 +46,19 @@ function current_user(): ?array
 
 /**
  * Vrai si la session peut rester ouverte pour ce compte : actif, validé, et mot de passe inchangé
- * depuis la connexion (si la colonne password_changed_at existe, demande R-B-12).
- * Sans cette colonne, seule la session qui change le mot de passe est régénérée.
+ * depuis la connexion. Deux contrôles :
+ * - empreinte du haché du mot de passe (toujours) : une session ouverte avant un changement ou une
+ *   réinitialisation du mot de passe est fermée, même sans colonne dédiée ;
+ * - password_changed_at (si la colonne existe, demande R-B-12).
+ * Une session sans empreinte (ouverte avant cette règle) est fermée : l'utilisateur se reconnecte une fois.
  */
 function session_still_valid_for(array $row): bool
 {
     if (!(bool) $row['is_active'] || !(bool) $row['is_verified']) {
+        return false;
+    }
+    $fingerprint = $_SESSION['pwd_fp'] ?? null;
+    if (!is_string($fingerprint) || !hash_equals(user_password_fingerprint($row), $fingerprint)) {
         return false;
     }
     if (!array_key_exists('password_changed_at', $row)) {
@@ -168,8 +175,21 @@ function login(array $user): void
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
     $_SESSION['login_at'] = time();
-    $_SESSION['pwd_stamp'] = user_password_stamp($user);
+    session_remember_password((int) $user['id']);
     touch_last_login((int) $user['id']);
+}
+
+/**
+ * Garde en session les marques du mot de passe actuel (empreinte du haché, password_changed_at).
+ * Appelée à la connexion et juste après un changement de mot de passe dans le profil : la session courante
+ * reste ouverte, les autres sessions du compte sont fermées à leur prochaine requête (current_user).
+ * Le haché est relu en base : $user (public_user) ne le contient pas, et il a pu être recalculé (rehash).
+ */
+function session_remember_password(int $userId): void
+{
+    $row = find_user_by_id($userId);
+    $_SESSION['pwd_stamp'] = $row !== null ? user_password_stamp($row) : '';
+    $_SESSION['pwd_fp'] = $row !== null ? user_password_fingerprint($row) : '';
 }
 
 /** Ferme la session : données effacées, nouvel identifiant, nouveau jeton CSRF à la prochaine page. */

@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 /**
  * Mot de passe oublié (P0-09).
- * POST : CSRF, adresse, account_request_reset(), journal, message neutre identique que le compte existe ou non.
+ * POST : CSRF, adresse, account_request_reset(), journal, message neutre identique que le compte existe ou non,
+ * avec la même durée de réponse minimale sur tous les chemins (account_pad_response).
  */
 
 require_once __DIR__ . '/../src/web/bootstrap.php';
@@ -34,8 +35,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         mail_cooldown_start('reset');
         audit($userId, 'password_reset_request', ['sent' => $userId !== null]);
         flash('info', FORGOT_NEUTRAL);
+        account_pad_response();
         redirect('/forgot.php');
     }
+    account_pad_response();
 }
 
 render('pages/forgot', $view);

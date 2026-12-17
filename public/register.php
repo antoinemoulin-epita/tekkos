@@ -5,7 +5,8 @@ declare(strict_types=1);
 /**
  * Inscription (P0-08).
  * GET : formulaire. POST : CSRF, validation, account_register(), journal, redirection vers la page
- * « vérifiez vos e-mails ». Le message est le même que l'adresse soit libre ou déjà prise.
+ * « vérifiez vos e-mails ». Le message est le même que l'adresse soit libre ou déjà prise, ou que la limite
+ * d'envoi soit atteinte, et la durée de réponse est la même (account_pad_response) sur tous les chemins.
  */
 
 require_once __DIR__ . '/../src/web/bootstrap.php';
@@ -55,11 +56,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $result = account_register($first['value'], $last['value'], $email, $password);
         mail_cooldown_start('register');
         audit($result['user_id'], 'register', ['result' => $result['status']]);
+        account_pad_response();
         redirect('/verify.php?sent=1');
     } else {
         http_response_code(422);
         $view['errors'] = $errors;
     }
+    account_pad_response();
 }
 
 render('pages/register', $view);

@@ -5,6 +5,7 @@
  * @var string|null $newToken jeton créé à l'instant, en clair (affiché une seule fois)
  * @var list<array{id: int|string, created_at: string}>|null $tokens null tant que list_api_tokens() manque (R-B-06)
  * @var bool $canRevoke
+ * @var string|null $passwordError erreur du mot de passe actuel exigé pour créer un jeton
  * @var string $apiUrl adresse de l'exemple d'appel
  */
 ?>
@@ -35,13 +36,19 @@
     <section class="card" aria-labelledby="create-title">
         <header>
             <h2 id="create-title" class="text-2xl">Créer un jeton</h2>
-            <p>Le jeton s'affiche une seule fois, juste après sa création.</p>
+            <p>Le jeton s'affiche une seule fois, juste après sa création. Confirmez avec votre mot de passe.</p>
         </header>
-        <section>
-            <form method="post" action="/tokens.php">
+        <section class="grid gap-6">
+            <?php if (!$canRevoke) : ?>
+                <div class="alert" data-variant="destructive">
+                    <p>Un jeton créé ne peut pas encore être révoqué depuis cette page. Ne le partagez pas.</p>
+                </div>
+            <?php endif; ?>
+            <form method="post" action="/tokens.php" class="grid max-w-md gap-6">
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="create">
-                <button type="submit" class="btn">Créer un jeton</button>
+                <?= partial('form-field', ['name' => 'current_password', 'label' => 'Mot de passe actuel', 'type' => 'password', 'error' => $passwordError, 'autocomplete' => 'current-password', 'maxlength' => PASSWORD_MAX]) ?>
+                <div><button type="submit" class="btn">Créer un jeton</button></div>
             </form>
         </section>
     </section>

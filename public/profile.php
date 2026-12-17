@@ -67,11 +67,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if ($errors === []) {
             $currentError = profile_current_password_error($userId, post_string('current_password'));
             if ($currentError === null) {
-                $stamp = account_change_password($userId, $new);
-                // Nouvel identifiant de session ; la nouvelle empreinte garde cette session ouverte
-                // tandis que les autres sessions du compte sont fermées (si password_changed_at existe).
+                account_change_password($userId, $new);
+                // Nouvel identifiant de session ; les nouvelles marques du mot de passe gardent cette session
+                // ouverte, tandis que les autres sessions du compte sont fermées à leur prochaine requête.
                 session_regenerate_id(true);
-                $_SESSION['pwd_stamp'] = $stamp;
+                session_remember_password($userId);
                 audit($userId, 'password_change');
                 flash('success', 'Votre mot de passe a été modifié.');
                 redirect('/profile.php');

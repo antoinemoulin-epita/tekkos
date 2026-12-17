@@ -44,12 +44,14 @@ return [
         assert_true($settings['port'] > 0);
     },
     'les gabarits d\'e-mail échappent les données en HTML' => function (): void {
-        $html = render_to_string('emails/verify', ['firstName' => '<b>Eve</b>', 'link' => 'https://x.test/?a=1&b="2"', 'hours' => 48, 'expires' => true]);
+        $html = render_to_string('emails/reset', ['firstName' => '<b>Eve</b>', 'link' => 'https://x.test/?a=1&b="2"', 'minutes' => 60]);
         assert_not_contains('<b>Eve</b>', $html);
         assert_contains('&lt;b&gt;Eve&lt;/b&gt;', $html);
+        assert_not_contains('"2"', $html);
+        $html = render_to_string('emails/verify', ['link' => 'https://x.test/?a=1&b="2"', 'hours' => 48, 'expires' => true]);
         assert_contains('expire dans 48 heures', $html);
         assert_not_contains('"2"', $html);
-        $text = render_to_string('emails/verify-text', ['firstName' => 'Eve', 'link' => 'https://x.test/l', 'hours' => 48, 'expires' => false]);
+        $text = render_to_string('emails/verify-text', ['link' => 'https://x.test/l', 'hours' => 48, 'expires' => false]);
         assert_contains('https://x.test/l', $text);
         assert_not_contains('expire', $text, 'pas d\'expiration annoncée sans verify_expires');
     },
@@ -60,8 +62,11 @@ return [
         }
     },
     'une session reste valable tant que le compte est actif, validé et que le mot de passe n\'a pas changé' => function (): void {
-        $row = ['is_active' => 1, 'is_verified' => 1];
+        $row = ['is_active' => 1, 'is_verified' => 1, 'password_hash' => '$2y$12$ancien'];
+        assert_false(session_still_valid_for($row), 'session sans empreinte (ouverte avant la règle) fermée');
+        $_SESSION['pwd_fp'] = user_password_fingerprint($row);
         assert_true(session_still_valid_for($row), 'sans colonne password_changed_at');
+        assert_false(session_still_valid_for(['password_hash' => '$2y$12$nouveau'] + $row), 'mot de passe changé ailleurs, sans colonne');
         assert_false(session_still_valid_for(['is_active' => 0, 'is_verified' => 1]), 'compte désactivé');
         assert_false(session_still_valid_for(['is_active' => 1, 'is_verified' => 0]), 'compte non validé');
 
@@ -71,5 +76,46 @@ return [
         assert_false(session_still_valid_for($row), 'mot de passe changé ailleurs');
         $_SESSION['pwd_stamp'] = '2026-12-17 10:00:00';
         assert_true(session_still_valid_for($row), 'session qui a fait le changement');
+    },
+    'l\'empreinte de session est un sha256 du haché, pas le haché lui-même' => function (): void {
+        $fingerprint = user_password_fingerprint(['password_hash' => '$2y$12$abc']);
+        assert_same(hash('sha256', '$2y$12$abc'), $fingerprint);
+        assert_not_contains('$2y$', $fingerprint);
+    },
+    'le prénom repris dans un e-mail tient sur une ligne et 50 caractères' => function (): void {
+        assert_same('Eve Dupont', mail_first_name("  Eve\r\nDupont \n"));
+        assert_same('Eve Bcc: x@y.z', mail_first_name("Eve\nBcc: x@y.z"));
+        assert_same(50, mb_strlen(mail_first_name(str_repeat('é', 80))));
+        assert_same('', mail_first_name("\x00\t"));
+        assert_same('', mail_first_name("\xff\xfe"), 'UTF-8 invalide');
+    },
+    'les e-mails envoyés à une adresse non validée ne reprennent pas le prénom saisi' => function (): void {
+        foreach (['verify', 'verify-text', 'register-exists', 'register-exists-text'] as $name) {
+            $out = render_to_string('emails/' . $name, ['firstName' => 'Intrus', 'link' => 'https://x.test/l', 'hours' => 48, 'expires' => true, 'loginUrl' => 'https://x.test/a', 'forgotUrl' => 'https://x.test/b']);
+            assert_not_contains('Intrus', $out, $name);
+            assert_contains('Bonjour,', $out, $name);
+        }
+    },
+    'limites d\'envoi : 1 e-mail par minute vers une adresse, 10 par heure depuis une IP' => function (): void {
+        $now = 1_000_000;
+        assert_true(mail_quota_take('a@tekkos.test', $now));
+        assert_false(mail_quota_take('a@tekkos.test', $now + 59), 'même adresse dans la minute');
+        assert_true(mail_quota_take('a@tekkos.test', $now + 60), 'une minute plus tard');
+        for ($i = 0; $i < 8; $i++) {
+            assert_true(mail_quota_take('ip' . $i . '@tekkos.test', $now + 60), 'envoi ' . $i);
+        }
+        assert_false(mail_quota_take('encore@tekkos.test', $now + 60), '11e envoi de la même IP dans l\'heure');
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.9';
+        assert_true(mail_quota_take('encore@tekkos.test', $now + 60), 'autre IP');
+    },
+    'limites d\'envoi : 5 e-mails par 24 h vers une même adresse' => function (): void {
+        $now = 1_000_000;
+        for ($i = 0; $i < 5; $i++) {
+            $_SERVER['REMOTE_ADDR'] = '198.51.100.' . ($i + 1);
+            assert_true(mail_quota_take('b@tekkos.test', $now + $i * 120), 'envoi ' . $i);
+        }
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.99';
+        assert_false(mail_quota_take('b@tekkos.test', $now + 3_600), '6e envoi dans la journée');
+        assert_true(mail_quota_take('b@tekkos.test', $now + 86_400), 'le lendemain');
     },
 ];

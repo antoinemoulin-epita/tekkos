@@ -15,6 +15,21 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/assert.php';
+require_once __DIR__ . '/../../src/web/rate_limit.php';
+
+/**
+ * Le limiteur écrit dans un dossier temporaire propre à ce lancement, vidé avant chaque test :
+ * les tests ne touchent jamais storage/ratelimit/ du site (et ne le créent pas avec les droits de root).
+ */
+$rateLimitDir = sys_get_temp_dir() . '/tekkos-ratelimit-' . getmypid();
+rate_limit_dir($rateLimitDir);
+
+function rate_limit_test_reset(string $dir): void
+{
+    foreach (glob($dir . '/*') ?: [] as $file) {
+        unlink($file);
+    }
+}
 
 $filter = $argv[1] ?? '';
 $files = glob(__DIR__ . '/*Test.php') ?: [];
@@ -33,6 +48,8 @@ foreach ($files as $file) {
         $_SESSION = [];
         $_POST = [];
         unset($_SERVER['HTTP_X_CSRF_TOKEN']);
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+        rate_limit_test_reset($rateLimitDir);
         try {
             $test();
             $passed++;
@@ -42,6 +59,11 @@ foreach ($files as $file) {
             echo "  ÉCHEC {$label}\n        " . $error->getMessage() . "\n";
         }
     }
+}
+
+rate_limit_test_reset($rateLimitDir);
+if (is_dir($rateLimitDir)) {
+    rmdir($rateLimitDir);
 }
 
 echo "\n" . $passed . ' réussi(s), ' . count($failed) . " échec(s).\n";

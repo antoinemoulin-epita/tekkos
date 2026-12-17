@@ -20,12 +20,51 @@ return [
             assert_same(0, throttle_fail('alice@tekkos.test', null, $now));
         }
         assert_same(0, throttle_wait('alice@tekkos.test', null, $now));
-        assert_same(30, throttle_fail('alice@tekkos.test', null, $now));
-        assert_same(30, throttle_wait('alice@tekkos.test', null, $now));
-        assert_same(10, throttle_wait('alice@tekkos.test', null, $now + 20));
+        assert_true(throttle_fail('alice@tekkos.test', null, $now) > 0, '5e échec : attente');
+        // Le limiteur de fichiers bloque l'adresse jusqu'à la sortie du premier échec de la fenêtre de 15 min.
+        assert_same(LOGIN_FAIL_WINDOW, throttle_wait('alice@tekkos.test', null, $now));
+        assert_same(LOGIN_FAIL_WINDOW - 20, throttle_wait('alice@tekkos.test', null, $now + 20));
         assert_same(0, throttle_wait('bruno@tekkos.test', null, $now), 'autre adresse non bloquée');
         throttle_clear('alice@tekkos.test', null);
         assert_same(0, throttle_wait('alice@tekkos.test', null, $now));
+    },
+    'changer de cookie ne remet pas le compteur de l\'adresse à zéro' => function (): void {
+        $now = 1_000_000;
+        for ($i = 1; $i <= LOGIN_EMAIL_MAX_FAILS; $i++) {
+            $_SESSION = [];
+            throttle_fail('alice@tekkos.test', null, $now);
+        }
+        $_SESSION = [];
+        assert_true(throttle_wait('alice@tekkos.test', null, $now) > 0, 'nouvelle session, adresse toujours bloquée');
+    },
+    'adresse inconnue : même traitement qu\'une adresse existante' => function (): void {
+        $now = 1_000_000;
+        for ($i = 1; $i <= LOGIN_EMAIL_MAX_FAILS; $i++) {
+            $_SESSION = [];
+            throttle_fail('personne@tekkos.test', null, $now);
+        }
+        $_SESSION = [];
+        assert_same(LOGIN_FAIL_WINDOW, throttle_wait('personne@tekkos.test', null, $now));
+    },
+    '20 échecs depuis une même IP bloquent toutes les adresses de cette IP' => function (): void {
+        $now = 1_000_000;
+        for ($i = 0; $i < LOGIN_IP_MAX_FAILS; $i++) {
+            $_SESSION = [];
+            throttle_fail('u' . $i . '@tekkos.test', null, $now);
+        }
+        $_SESSION = [];
+        assert_true(throttle_wait('nouvelle@tekkos.test', null, $now) > 0, 'IP bloquée');
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.9';
+        assert_same(0, throttle_wait('nouvelle@tekkos.test', null, $now), 'autre IP libre');
+    },
+    'une connexion réussie efface le compteur de l\'adresse, pas celui de l\'IP' => function (): void {
+        $now = 1_000_000;
+        for ($i = 1; $i <= 3; $i++) {
+            throttle_fail('alice@tekkos.test', null, $now);
+        }
+        throttle_clear('alice@tekkos.test', null);
+        assert_false(rate_limit_peek('login_email', 'alice@tekkos.test', 1, LOGIN_FAIL_WINDOW, $now));
+        assert_true(rate_limit_peek('login_ip', client_ip(), 3, LOGIN_FAIL_WINDOW, $now));
     },
     'locked_until en base est pris en compte quand la colonne existe' => function (): void {
         $now = time();

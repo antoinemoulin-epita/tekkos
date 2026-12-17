@@ -1,14 +1,13 @@
 <?php
 /**
  * Avertissement au titulaire d'une adresse déjà inscrite (quelqu'un a tenté de créer un compte avec).
+ * Pas de prénom : l'e-mail part après la saisie d'un inconnu, on n'y reprend aucune donnée du compte.
  *
- * @var string $firstName
  * @var string $loginUrl
  * @var string $forgotUrl
  */
-$hello = $firstName !== '' ? 'Bonjour ' . $firstName . ',' : 'Bonjour,';
 ?>
-<p style="margin:0 0 16px;"><?= e($hello) ?></p>
+<p style="margin:0 0 16px;">Bonjour,</p>
 <p style="margin:0 0 16px;">Quelqu'un a essayé de créer un compte Tekkos avec votre adresse e-mail. Votre compte existe déjà : rien n'a été modifié.</p>
 <p style="margin:0 0 16px;">
     Si c'était vous, <a href="<?= e($loginUrl) ?>">connectez-vous</a>.
