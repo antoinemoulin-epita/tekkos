@@ -2,7 +2,8 @@
  * fx-lab : banc d'essai du monde (THE_PLAN §4.5), page /fx-lab.php (404 hors APP_ENV=local).
  *
  * La page PHP rend un <script type="application/json" id="fx-lab-params"> avec les paramètres validés
- * (null si absents) : play, seed, quality, data, t, freeze, debug. Ce module :
+ * (null si absents) : play, preset, seed, quality, data, t, freeze, debug. `preset` (préréglages statiques
+ * du palier 2 : papier, sonde, onde…) l'emporte sur `play` quand il désigne un préréglage connu. Ce module :
  * 1. impose le niveau et la graine, crée le monde (sans gouverneur, sans galaxy_data.php) ;
  * 2. charge les données de démonstration (fixtures) et les émet par tekkos:galaxy, comme en vrai ;
  * 3. applique le préréglage ; si freeze, rend une seule image au temps t et arrête la boucle ;
@@ -11,7 +12,7 @@
 import { emit } from '../bridge/events.js';
 import { detectQuality, isLevel } from '../boot/quality.js';
 import { startWorld } from '../boot/world-loader.js';
-import { applyPreset, presetId } from './presets.js';
+import { applyPreset, presetId, setLabGalaxy } from './presets.js';
 
 const DATA_SETS = new Set(['demo', 'empty']);
 
@@ -19,6 +20,15 @@ const DATA_SETS = new Set(['demo', 'empty']);
  * @typedef {{play: string, seed: number, quality: string | null, data: 'demo' | 'empty', t: number,
  *   freeze: boolean, debug: boolean}} LabParams
  */
+
+/**
+ * Préréglage demandé : `preset` s'il est connu, sinon `play`.
+ * @param {{play?: unknown, preset?: unknown}} raw
+ * @returns {string}
+ */
+function requestedPreset(raw) {
+  return presetId(raw.preset) === raw.preset ? /** @type {string} */ (raw.preset) : presetId(raw.play);
+}
 
 /**
  * Lit et valide les paramètres (la page PHP valide déjà ; on ne fait confiance à rien).
@@ -35,7 +45,7 @@ export function readLabParams(doc = document) {
   const seed = Number.parseInt(String(raw.seed ?? ''), 10);
   const t = Number.parseFloat(String(raw.t ?? ''));
   return {
-    play: presetId(raw.play),
+    play: requestedPreset(raw),
     seed: Number.isFinite(seed) && seed >= 0 ? seed : 1,
     quality: isLevel(raw.quality) ? raw.quality : null,
     data: DATA_SETS.has(raw.data) ? raw.data : 'demo',
@@ -74,8 +84,10 @@ export async function mountLab(root) {
     immediate: true,
   });
   if (world) {
-    emit('galaxy', await loadData(params.data));
-    applyPreset(world, params.play, { immediate: true });
+    const data = await loadData(params.data);
+    emit('galaxy', data);
+    setLabGalaxy(data);
+    await applyPreset(world, params.play, { immediate: true });
     if (params.freeze) world.freezeAt(params.t);
     else world.seek(params.t);
   }

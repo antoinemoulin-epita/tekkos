@@ -27,6 +27,9 @@ export const STATIONS = Object.freeze({
   // Stations de fx-lab.
   'lab-prism': { position: [0, 0.5, 6.5], target: [0, 0, 0], frameX: 0 },
   'lab-galaxy': { position: [0, 7, 25], target: [0, 0, 0], frameX: 0 },
+  // Préréglages du palier 2 : la sonde des préréglages est en (1,2 ; 0,7 ; 4,2).
+  'lab-probe': { position: [1.6, 1.5, 10.2], target: [1.2, 0.7, 4.2], frameX: 0 },
+  'lab-question': { position: [1.5, 3, 20], target: [1.5, 0.8, 0], frameX: 0 },
 });
 
 const PAGE_STATIONS = Object.freeze({

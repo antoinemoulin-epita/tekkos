@@ -32,9 +32,10 @@ export function installDebug(world, { panel = false } = {}) {
      * @param {string} id
      */
     play(id, { immediate = false } = {}) {
-      const preset = applyPreset(world, id, { immediate });
-      world.resume();
-      return preset;
+      return applyPreset(world, id, { immediate }).then((preset) => {
+        world.resume();
+        return preset;
+      });
     },
     /**
      * Fige le monde sur un préréglage à l'instant t (secondes). Les étiquettes viendront avec les séquences.
@@ -42,9 +43,10 @@ export function installDebug(world, { panel = false } = {}) {
      * @param {number | string} [at]
      */
     seek(id, at = 0) {
-      applyPreset(world, id, { immediate: true });
-      world.freezeAt(Number(at) || 0);
-      return presetId(id);
+      return applyPreset(world, id, { immediate: true }).then(() => {
+        world.freezeAt(Number(at) || 0);
+        return presetId(id);
+      });
     },
     resume() {
       world.resume();

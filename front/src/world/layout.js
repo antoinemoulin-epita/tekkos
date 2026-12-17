@@ -192,6 +192,31 @@ export function layoutConstellations(data, { maxStars = MAX_STARS } = {}) {
 }
 
 /**
+ * Étoiles d'un seul document (M4 : nouveau document déposé), sans toucher aux autres constellations.
+ * Mêmes positions que layoutConstellations() pour ce document au même rang : `rank` est le rang du
+ * document parmi tous les documents triés par id (le dernier pour un document qui vient d'être créé).
+ * @param {{id: number, type: string}} doc
+ * @param {number} rank
+ * @param {GalaxyStar[]} stars étoiles du document (l'ordre d'entrée est libre : tri par position)
+ * @returns {{center: [number, number, number], typeCode: number, positions: Float32Array,
+ *   seeds: Float32Array, chunkIds: number[]}} positions dans l'ordre de `chunkIds` (ordre de position)
+ */
+export function layoutDocument(doc, rank, stars) {
+  const list = stars
+    .filter((s) => Number.isFinite(s?.chunk_id))
+    .sort((a, b) => a.position - b.position || a.chunk_id - b.chunk_id);
+  const center = documentCenter(rank);
+  const frame = ribbonFrame(center, doc.id);
+  const positions = new Float32Array(list.length * 3);
+  const seeds = new Float32Array(list.length);
+  list.forEach((star, i) => {
+    ribbonPoint(center, frame, i, list.length, star.chunk_id, positions, i * 3);
+    seeds[i] = hash01(star.chunk_id, 0);
+  });
+  return { center, typeCode: typeCode(doc.type), positions, seeds, chunkIds: list.map((s) => s.chunk_id) };
+}
+
+/**
  * Poussière de fond : points répartis dans une coquille lointaine, tirés avec la graine donnée.
  * @param {number} count
  * @param {() => number} random générateur de rng.js

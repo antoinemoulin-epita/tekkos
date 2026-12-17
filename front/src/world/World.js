@@ -6,24 +6,48 @@
  * module relaie vers les objets. Les séquences pilotent les objets par leurs API publiques
  * (world.prism, world.galaxy, world.cameraRig).
  *
+ * Objets du palier 2, créés à la demande au premier accès (world.paper, world.probe, world.threads,
+ * world.capsule, world.labels, world.pdfPage, world.thresholdRing) : tant qu'ils sont inactifs, ils sont
+ * invisibles (aucun appel de dessin) et leur update() s'arrête à la première ligne. world.prepare([...])
+ * les crée et compile leurs shaders avant la première séquence (pas de saccade au premier effet).
+ *
  * Importé dynamiquement par boot/world-loader.js après le premier affichage, jamais au niveau repli.
  */
 import { Color, PerspectiveCamera, REVISION, Scene, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
 import { gsap } from 'gsap';
 import { on } from '../bridge/events.js';
 import { DPR_CAP } from '../boot/quality.js';
+import { Capsule } from '../objects/Capsule.js';
 import { Galaxy } from '../objects/Galaxy.js';
+import { Labels } from '../objects/Labels.js';
+import { PaperSheet } from '../objects/PaperSheet.js';
+import { PdfPage } from '../objects/PdfPage.js';
 import { Prism } from '../objects/Prism.js';
+import { Probe } from '../objects/Probe.js';
+import { Threads } from '../objects/Threads.js';
+import { ThresholdRing } from '../objects/ThresholdRing.js';
 import { Assets } from './assets.js';
 import { CameraRig, stationFor } from './camera-rig.js';
 import { Loop } from './loop.js';
 import { PALETTE } from './palette.js';
 import { PostFX } from './postfx.js';
 import { mulberry32 } from './rng.js';
+import { defaultViewport, pointScale } from './screen.js';
 
 /** Résolution de la cible de transmission du verre (part de la taille de l'image). */
 const TRANSMISSION_SCALE = Object.freeze({ ultra: 1, haute: 0.5, basse: 1, repli: 1 });
 const FRAME_HISTORY = 120;
+
+/** Objets créés à la demande (nom de la propriété de World vers classe). */
+const LAZY_OBJECTS = Object.freeze({
+  paper: PaperSheet,
+  probe: Probe,
+  threads: Threads,
+  capsule: Capsule,
+  labels: Labels,
+  pdfPage: PdfPage,
+  thresholdRing: ThresholdRing,
+});
 
 /**
  * @typedef {object} WorldOptions
@@ -59,6 +83,10 @@ export class World {
 
     /** @type {WorldObject[]} */
     this.objects = [];
+    /** @type {Map<string, WorldObject>} objets du palier 2 déjà créés */
+    this._lazy = new Map();
+    /** Taille de l'image partagée avec les objets (mise à jour au redimensionnement). */
+    this.viewport = defaultViewport();
     /** @type {Set<(frameMs: number) => void>} */
     this._frameListeners = new Set();
     /** @type {Array<() => void>} */
@@ -128,7 +156,8 @@ export class World {
   /**
    * Contexte passé aux objets (règle three-webgl : `new X(ctx)`).
    * @returns {{renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, quality: string,
-   *   reducedMotion: boolean, assets: Assets, rng: () => number, bus: {on: typeof on}}}
+   *   reducedMotion: boolean, assets: Assets, rng: () => number, bus: {on: typeof on},
+   *   viewport: import('./screen.js').Viewport}}
    */
   objectContext() {
     return {
@@ -140,7 +169,75 @@ export class World {
       assets: this.assets,
       rng: this.rng,
       bus: { on },
+      viewport: this.viewport,
     };
+  }
+
+  // --- Objets du palier 2 (créés au premier accès) ---
+
+  /** Feuille de lumière du dépôt (M4). @returns {PaperSheet} */
+  get paper() {
+    return /** @type {PaperSheet} */ (this._object('paper'));
+  }
+
+  /** Sonde de la question (M5, M7). @returns {Probe} */
+  get probe() {
+    return /** @type {Probe} */ (this._object('probe'));
+  }
+
+  /** Fils de lumière vers le top-K (M5). @returns {Threads} */
+  get threads() {
+    return /** @type {Threads} */ (this._object('threads'));
+  }
+
+  /** Capsule du prompt (M5). @returns {Capsule} */
+  get capsule() {
+    return /** @type {Capsule} */ (this._object('capsule'));
+  }
+
+  /** Étiquettes de distance (M5 ; aucune en basse). @returns {Labels} */
+  get labels() {
+    return /** @type {Labels} */ (this._object('labels'));
+  }
+
+  /** Page de la source (M6). @returns {PdfPage} */
+  get pdfPage() {
+    return /** @type {PdfPage} */ (this._object('pdfPage'));
+  }
+
+  /** Anneau du seuil (M7). @returns {ThresholdRing} */
+  get thresholdRing() {
+    return /** @type {ThresholdRing} */ (this._object('thresholdRing'));
+  }
+
+  /**
+   * Crée les objets demandés et compile leurs shaders (à appeler au montage d'une page, avant la
+   * première séquence). Les étiquettes préparent aussi leur police.
+   * @param {string[]} [names] noms parmi paper, probe, threads, capsule, labels, pdfPage, thresholdRing
+   * @returns {Promise<void>}
+   */
+  async prepare(names = Object.keys(LAZY_OBJECTS)) {
+    if (!this.ready) return;
+    const objects = names.filter((n) => Object.hasOwn(LAZY_OBJECTS, n)).map((n) => this._object(n));
+    await Promise.all(
+      objects.map((object) =>
+        Promise.all([
+          this.renderer.compileAsync(object.object3d, this.camera, this.scene),
+          /** @type {any} */ (object).prepare?.(),
+        ]),
+      ),
+    );
+  }
+
+  /**
+   * Objets du palier 2 déjà créés, et s'ils sont actifs (dessinés).
+   * @returns {Record<string, boolean>}
+   */
+  lazyObjects() {
+    /** @type {Record<string, boolean>} */
+    const out = {};
+    for (const [name, object] of this._lazy) out[name] = Boolean(/** @type {any} */ (object).active);
+    return out;
   }
 
   /**
@@ -251,7 +348,17 @@ export class World {
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
     this.cameraRig.resize(this.camera.aspect);
-    this.galaxy?.setViewport(height * dpr, this.camera.fov, dpr);
+    const rect = this.canvas.getBoundingClientRect();
+    const v = this.viewport;
+    v.left = rect.left;
+    v.top = rect.top;
+    v.width = width;
+    v.height = height;
+    v.pixelRatio = dpr;
+    v.bufferHeight = height * dpr;
+    v.fov = this.camera.fov;
+    v.pointScale = pointScale(v.bufferHeight, v.fov);
+    for (const object of this.objects) /** @type {any} */ (object).setViewport?.(v);
     if (this.frozen) this.renderFrame(0);
   }
 
@@ -293,6 +400,7 @@ export class World {
       sampled: this.galaxy.sampled,
       documents: this.galaxy.documents.length,
       prism: this.prism.state,
+      objects: this.lazyObjects(),
     };
   }
 
@@ -315,6 +423,7 @@ export class World {
     this.cameraRig?.dispose();
     for (const object of this.objects) object.dispose();
     this.objects = [];
+    this._lazy.clear();
     this.postfx?.dispose();
     if (this.scene) this.scene.environment = null;
     this.assets?.resetEnvironment();
@@ -327,6 +436,22 @@ export class World {
   }
 
   // --- Interne ---
+
+  /**
+   * Objet du palier 2, créé au premier accès.
+   * @param {string} name
+   * @returns {WorldObject}
+   */
+  _object(name) {
+    let object = this._lazy.get(name);
+    if (!object) {
+      if (!this.scene || this.disposed) throw new Error(`Monde non prêt : ${name} indisponible.`);
+      object = this.add(new LAZY_OBJECTS[name](this.objectContext()));
+      /** @type {any} */ (object).setViewport?.(this.viewport);
+      this._lazy.set(name, object);
+    }
+    return object;
+  }
 
   _frame(dt, t, frameMs) {
     this.renderer.info.reset();

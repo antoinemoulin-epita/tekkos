@@ -45,6 +45,21 @@ describe('paramètres de fx-lab', () => {
   });
 });
 
+describe('préréglages statiques du palier 2 (?preset=)', () => {
+  it('préfère un préréglage connu passé par preset à play', () => {
+    expect(params('{"play":null,"preset":"onde"}').play).toBe('onde');
+    expect(params('{"play":"galaxie","preset":"papier-dissolution"}').play).toBe('papier-dissolution');
+    expect(params('{"play":"galaxie","preset":"inconnu"}').play).toBe('galaxie');
+    expect(params('{"preset":"constructor"}').play).toBe('monde');
+  });
+
+  it('déclare des fixtures connues pour chaque préréglage qui en charge', () => {
+    for (const preset of Object.values(PRESETS)) {
+      for (const name of preset.fixtures ?? []) expect(['retrieval', 'notfound', 'ingest']).toContain(name);
+    }
+  });
+});
+
 describe('préréglages et stations', () => {
   it('chaque préréglage vise une station existante', () => {
     for (const preset of Object.values(PRESETS)) expect(STATIONS[preset.station]).toBeDefined();
