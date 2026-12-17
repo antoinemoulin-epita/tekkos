@@ -7,6 +7,8 @@
  * Deux appels de dessin au plus : la feuille (Mesh, plan A4 subdivisé 20 × 28 pour le froissement) et,
  * pendant la dissolution seulement, un Points unique (attributs de départ, de contrôle et d'arrivée,
  * une seule uniform de progression). Rien n'est dessiné quand la feuille est inactive.
+ * Facture du monde (THE_PLAN §3.1) : voile presque transparent, cadre d'un pixel, lignes de texte en grains
+ * fins, particules nettes de 1,5 à 2,5 pixels.
  *
  * Contrôle : les méthodes « tout-en-un » (show, dissolveTo, crumple…) animent en interne, avancées par
  * update(dt) ; une séquence qui veut scrubber anime directement `opacity`, `progress`, `scan`,
@@ -137,6 +139,8 @@ export class PaperSheet {
         uCrumple: { value: 0 },
         uAspect: { value: SHEET_WIDTH / SHEET_HEIGHT },
       },
+      // Lumière additive : la feuille éclaire le fond sans jamais l'assombrir.
+      blending: AdditiveBlending,
       transparent: true,
       depthWrite: false,
       side: DoubleSide,
@@ -154,8 +158,7 @@ export class PaperSheet {
       uniforms: {
         uProgress: { value: 0 },
         uTravel: { value: TRAVEL },
-        uScale: { value: this.viewport.pointScale },
-        uSize: { value: 0.05 },
+        uSize: { value: 2 },
         uPixelRatio: { value: this.viewport.pixelRatio },
         uOpacity: { value: 1 },
         uTime: { value: 0 },
@@ -396,7 +399,6 @@ export class PaperSheet {
   /** @param {import('../world/screen.js').Viewport} viewport */
   setViewport(viewport) {
     this.viewport = viewport;
-    this.particleMaterial.uniforms.uScale.value = viewport.pointScale;
     this.particleMaterial.uniforms.uPixelRatio.value = viewport.pixelRatio;
   }
 
@@ -553,8 +555,8 @@ export class PaperSheet {
     geometry.setAttribute('aCtrl', new BufferAttribute(ctrl, 3));
     geometry.setAttribute('aDelay', new BufferAttribute(delay, 1));
     geometry.setAttribute('aSeed', new BufferAttribute(seed, 1));
-    // Taille des particules : plus petites quand elles sont nombreuses.
-    this.particleMaterial.uniforms.uSize.value = count > 1500 ? 0.03 : count > 300 ? 0.04 : 0.055;
+    // Diamètre des particules (pixels CSS) : plus fines quand elles sont nombreuses.
+    this.particleMaterial.uniforms.uSize.value = count > 1500 ? 1.5 : count > 300 ? 1.8 : 2.1;
   }
 }
 

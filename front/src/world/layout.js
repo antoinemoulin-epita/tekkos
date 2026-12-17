@@ -5,11 +5,18 @@
  * - Une constellation par document. Les centres sont posés sur une coquille (rayon 9) par une spirale
  *   à angle d'or dont la hauteur suit la suite du nombre d'or : le centre d'un document ne dépend que
  *   de son rang (documents triés par id). Un nouveau document (id plus grand) ne déplace pas les autres.
- * - Les étoiles d'un document suivent un ruban hélicoïdal autour de son centre, dans l'ordre de `position`.
- *   Longueur du ruban proportionnelle à √n (plafonnée), petit décalage semé par chunk_id.
+ * - Chaque document est une petite coquille aplatie (sphéroïde aplati, orientation et aplatissement semés par
+ *   son id) dont le rayon croît avec √n (plafonné). Ses étoiles y sont réparties par une spirale de Fibonacci,
+ *   dans l'ordre de `position` : la première près d'un pôle, la dernière près de l'autre (l'ordre du texte se
+ *   lit comme une latitude, et l'arrivée de M4 balaie la coquille d'un pôle à l'autre). Petit écart semé par
+ *   chunk_id. La position d'une étoile ne dépend que de son document, de son rang et du nombre de passages du
+ *   document : l'échantillonnage au-delà du plafond ne déplace pas les étoiles gardées.
+ * - Nébuleuse d'un document (nebulaPoints) : grains neutres, décoratifs, sur la même coquille et un peu dans
+ *   son volume ; ils dessinent la forme de la constellation mais ne sont pas des passages (couleur neutre,
+ *   jamais celle du type : seules les étoiles colorées sont des données).
  * - Mêmes entrées, mêmes positions, à chaque visite : aucun tirage dépendant de l'heure ou de Math.random.
  */
-import { hash01 } from './rng.js';
+import { hash01, hash32, mulberry32 } from './rng.js';
 
 export const SHELL_RADIUS = 9;
 /** Aplatissement vertical de la coquille : la galaxie remplit mieux un écran large. */
@@ -19,8 +26,12 @@ export const MAX_STARS = 20000;
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const INV_PHI = (Math.sqrt(5) - 1) / 2;
-const RIBBON_PER_SQRT = 0.55;
-const RIBBON_MAX = 7;
+/** Rayon d'une constellation : BASE + PER_SQRT × √n, plafonné à MAX (unités du monde). */
+export const CONSTELLATION_RADIUS = Object.freeze({ base: 0.3, perSqrt: 0.06, max: 1.6 });
+/** Graine des nébuleuses (combinée à l'id du document). */
+const NEBULA_SEED = 0x4e62;
+/** Part des grains de nébuleuse posés sur la coquille (le reste remplit faiblement son volume). */
+const NEBULA_SHELL = 0.86;
 
 /** Codes de type des étoiles (attribut aType du shader). */
 export const TYPE_CODES = Object.freeze({ pdf: 0, docx: 1, txt: 2 });
@@ -51,69 +62,127 @@ export function documentCenter(rank, { radius = SHELL_RADIUS, flatten = SHELL_FL
 }
 
 /**
- * Repère du ruban d'un document : axe tangent à la coquille (orientation semée par l'id),
- * plus deux vecteurs perpendiculaires pour l'hélice.
- * @param {[number, number, number]} center
- * @param {number} documentId
+ * Rayon de la coquille d'un document de `n` passages.
+ * @param {number} n
  */
-function ribbonFrame(center, documentId) {
-  const len = Math.hypot(center[0], center[1], center[2]) || 1;
-  const n = [center[0] / len, center[1] / len, center[2] / len];
-  // Premier vecteur tangent : n × haut (ou n × x si le centre est sur l'axe vertical).
-  let t1 = Math.abs(n[1]) > 0.95 ? cross(n, [1, 0, 0]) : cross(n, [0, 1, 0]);
-  t1 = normalize(t1);
-  const t2 = cross(n, t1);
-  const alpha = hash01(documentId, 7) * Math.PI;
-  const axis = normalize([
-    Math.cos(alpha) * t1[0] + Math.sin(alpha) * t2[0],
-    Math.cos(alpha) * t1[1] + Math.sin(alpha) * t2[1],
-    Math.cos(alpha) * t1[2] + Math.sin(alpha) * t2[2],
-  ]);
-  const v = cross(axis, n);
-  return { axis, u: n, v };
+export function constellationRadius(n) {
+  const { base, perSqrt, max } = CONSTELLATION_RADIUS;
+  return Math.min(max, base + perSqrt * Math.sqrt(Math.max(1, n)));
 }
 
 /**
- * Position d'une étoile dans son ruban.
+ * Forme de la constellation d'un document : repère (axe polaire et deux vecteurs du plan équatorial),
+ * aplatissement, phase de la spirale et rayon. Axe polaire penché entre la verticale et la normale de la
+ * coquille de la galaxie, orientation et aplatissement semés par l'id : chaque constellation a son allure.
+ * @param {[number, number, number]} center
+ * @param {number} documentId
+ * @param {number} n nombre de passages du document
+ * @returns {ConstellationShape}
+ */
+export function constellationShape(center, documentId, n) {
+  const len = Math.hypot(center[0], center[1], center[2]) || 1;
+  const outward = [center[0] / len, center[1] / len, center[2] / len];
+  const tilt = 0.25 + 0.5 * hash01(documentId, 7);
+  const spin = hash01(documentId, 10) * Math.PI * 2;
+  const side = normalize(cross(outward, [0, 1, 0]).map((v, k) => v + (k === 1 ? 0.001 : 0)));
+  const lean = [
+    Math.cos(spin) * side[0] + Math.sin(spin) * outward[0],
+    Math.cos(spin) * side[1] + Math.sin(spin) * outward[1],
+    Math.cos(spin) * side[2] + Math.sin(spin) * outward[2],
+  ];
+  const axis = normalize([lean[0] * tilt, 1 - tilt + lean[1] * tilt, lean[2] * tilt]);
+  const u = normalize(Math.abs(axis[1]) > 0.95 ? cross(axis, [1, 0, 0]) : cross(axis, [0, 1, 0]));
+  const v = cross(axis, u);
+  return {
+    axis,
+    u,
+    v,
+    flat: 0.36 + 0.46 * hash01(documentId, 8),
+    phase: hash01(documentId, 9) * Math.PI * 2,
+    radius: constellationRadius(n),
+  };
+}
+
+/**
+ * Position d'une étoile sur la coquille de son document (spirale de Fibonacci, ordre du texte).
  * @param {[number, number, number]} center centre de la constellation
- * @param {ReturnType<typeof ribbonFrame>} frame
+ * @param {ConstellationShape} shape
  * @param {number} rank rang de l'étoile dans son document (ordre de position)
  * @param {number} n nombre de passages du document
  * @param {number} chunkId
  * @param {Float32Array} out tableau de sortie
  * @param {number} offset indice de départ (x) dans `out`
  */
-function ribbonPoint(center, frame, rank, n, chunkId, out, offset) {
-  const root = Math.sqrt(n);
-  const length = Math.min(RIBBON_MAX, RIBBON_PER_SQRT * root);
-  const radius = Math.min(1.6, 0.22 + 0.035 * root);
-  const turns = 1.25 + Math.min(2, root / 12);
-  const s = n > 1 ? rank / (n - 1) - 0.5 : 0;
-  const angle = s * turns * Math.PI * 2;
-  const along = s * length;
-  const jitter = 0.1 + 0.012 * root;
-  const jx = (hash01(chunkId, 1) - 0.5) * jitter;
-  const jy = (hash01(chunkId, 2) - 0.5) * jitter;
-  const jz = (hash01(chunkId, 3) - 0.5) * jitter;
-  const cu = Math.cos(angle) * radius;
-  const sv = Math.sin(angle) * radius;
+function constellationPoint(center, shape, rank, n, chunkId, out, offset) {
+  const y = n > 1 ? 1 - (2 * (rank + 0.5)) / n : 0;
+  const ring = Math.sqrt(Math.max(0, 1 - y * y));
+  const theta = rank * GOLDEN_ANGLE + shape.phase;
+  const r = shape.radius * (1 + (hash01(chunkId, 1) - 0.5) * 0.14);
+  const jitter = shape.radius * 0.035;
+  const lx = Math.cos(theta) * ring * r + (hash01(chunkId, 2) - 0.5) * jitter;
+  const ly = y * r * shape.flat;
+  const lz = Math.sin(theta) * ring * r + (hash01(chunkId, 3) - 0.5) * jitter;
   for (let k = 0; k < 3; k++) {
-    out[offset + k] = center[k] + frame.axis[k] * along + frame.u[k] * cu + frame.v[k] * sv;
+    out[offset + k] = center[k] + shape.u[k] * lx + shape.axis[k] * ly + shape.v[k] * lz;
   }
-  out[offset] += jx;
-  out[offset + 1] += jy;
-  out[offset + 2] += jz;
+}
+
+/**
+ * Grains de la nébuleuse d'un document (décor, pas des passages) : la plupart sur la coquille, avec une
+ * faible épaisseur, le reste dans son volume. Normales (repère de la galaxie) : celle du sphéroïde pour les
+ * grains de la coquille, nulle pour ceux du volume (le shader n'éclaire selon l'angle de vue que la coquille).
+ * Mêmes grains à chaque visite (graine dérivée de l'id).
+ * @param {[number, number, number]} center
+ * @param {ConstellationShape} shape
+ * @param {number} documentId
+ * @param {number} count
+ * @returns {{positions: Float32Array, normals: Float32Array, seeds: Float32Array}}
+ */
+export function nebulaPoints(center, shape, documentId, count) {
+  const n = Math.max(0, Math.floor(count));
+  const positions = new Float32Array(n * 3);
+  const normals = new Float32Array(n * 3);
+  const seeds = new Float32Array(n);
+  const rng = mulberry32(hash32(documentId) ^ NEBULA_SEED);
+  const { u, v, axis, flat, radius } = shape;
+  for (let i = 0; i < n; i++) {
+    const y = rng() * 2 - 1;
+    const theta = rng() * Math.PI * 2;
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const onShell = rng() < NEBULA_SHELL;
+    // Épaisseur gaussienne de la coquille ; volume rempli vers le centre.
+    const g = Math.sqrt(-2 * Math.log(Math.max(1e-6, rng()))) * Math.cos(rng() * Math.PI * 2);
+    const r = onShell ? radius * (1 + g * 0.035) : radius * Math.cbrt(rng()) * 0.9;
+    const lx = Math.cos(theta) * ring;
+    const ly = y;
+    const lz = Math.sin(theta) * ring;
+    for (let k = 0; k < 3; k++) {
+      positions[i * 3 + k] = center[k] + (u[k] * lx + axis[k] * ly * flat + v[k] * lz) * r;
+    }
+    if (onShell) {
+      // Normale du sphéroïde x² + z² + (y / flat)² = R² : gradient (x, y / flat², z) au point (x, y × flat, z).
+      const nx = lx;
+      const ny = ly / flat;
+      const nz = lz;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      for (let k = 0; k < 3; k++) normals[i * 3 + k] = (u[k] * nx + axis[k] * ny + v[k] * nz) / l;
+    }
+    seeds[i] = rng();
+  }
+  return { positions, normals, seeds };
 }
 
 /**
  * @typedef {{id: number, title: string, type: string}} GalaxyDocument
  * @typedef {{chunk_id: number, document_id: number, position: number}} GalaxyStar
+ * @typedef {{axis: number[], u: number[], v: number[], flat: number, phase: number, radius: number}}
+ *   ConstellationShape repère (axe polaire, plan équatorial), aplatissement, phase de la spirale, rayon
  * @typedef {{
  *   count: number, total: number, sampled: boolean,
  *   positions: Float32Array, types: Float32Array, seeds: Float32Array,
  *   chunkIds: number[], index: Map<number, number>,
  *   documents: Array<{id: number, title: string, type: string, typeCode: number,
- *     center: [number, number, number], stars: number}>
+ *     center: [number, number, number], stars: number, shape: ConstellationShape}>
  * }} GalaxyLayout
  */
 
@@ -138,13 +207,15 @@ export function layoutConstellations(data, { maxStars = MAX_STARS } = {}) {
   const docs = documents.map((doc, rank) => {
     const stars = byDocument.get(doc.id);
     stars.sort((a, b) => a.position - b.position || a.chunk_id - b.chunk_id);
+    const center = documentCenter(rank);
     return {
       id: doc.id,
       title: String(doc.title ?? ''),
       type: doc.type,
       typeCode: typeCode(doc.type),
-      center: documentCenter(rank),
+      center,
       stars: stars.length,
+      shape: constellationShape(center, doc.id, stars.length),
       list: stars,
     };
   });
@@ -163,13 +234,12 @@ export function layoutConstellations(data, { maxStars = MAX_STARS } = {}) {
   let global = 0;
   let written = 0;
   for (const doc of docs) {
-    const frame = ribbonFrame(doc.center, doc.id);
     for (let rank = 0; rank < doc.list.length; rank++, global++) {
       // Garde l'étoile si la partie entière de (i × ratio) change : exactement `count` étoiles, réparties.
       if (sampled && Math.floor((global + 1) * ratio) === Math.floor(global * ratio)) continue;
       if (written >= count) break;
       const star = doc.list[rank];
-      ribbonPoint(doc.center, frame, rank, doc.list.length, star.chunk_id, positions, written * 3);
+      constellationPoint(doc.center, doc.shape, rank, doc.list.length, star.chunk_id, positions, written * 3);
       types[written] = doc.typeCode;
       seeds[written] = hash01(star.chunk_id, 0);
       chunkIds[written] = star.chunk_id;
@@ -199,44 +269,75 @@ export function layoutConstellations(data, { maxStars = MAX_STARS } = {}) {
  * @param {number} rank
  * @param {GalaxyStar[]} stars étoiles du document (l'ordre d'entrée est libre : tri par position)
  * @returns {{center: [number, number, number], typeCode: number, positions: Float32Array,
- *   seeds: Float32Array, chunkIds: number[]}} positions dans l'ordre de `chunkIds` (ordre de position)
+ *   seeds: Float32Array, chunkIds: number[], shape: ConstellationShape}} positions dans l'ordre de
+ *   `chunkIds` (ordre de position)
  */
 export function layoutDocument(doc, rank, stars) {
   const list = stars
     .filter((s) => Number.isFinite(s?.chunk_id))
     .sort((a, b) => a.position - b.position || a.chunk_id - b.chunk_id);
   const center = documentCenter(rank);
-  const frame = ribbonFrame(center, doc.id);
+  const shape = constellationShape(center, doc.id, list.length);
   const positions = new Float32Array(list.length * 3);
   const seeds = new Float32Array(list.length);
   list.forEach((star, i) => {
-    ribbonPoint(center, frame, i, list.length, star.chunk_id, positions, i * 3);
+    constellationPoint(center, shape, i, list.length, star.chunk_id, positions, i * 3);
     seeds[i] = hash01(star.chunk_id, 0);
   });
-  return { center, typeCode: typeCode(doc.type), positions, seeds, chunkIds: list.map((s) => s.chunk_id) };
+  return {
+    center,
+    typeCode: typeCode(doc.type),
+    positions,
+    seeds,
+    chunkIds: list.map((s) => s.chunk_id),
+    shape,
+  };
 }
 
 /**
- * Poussière de fond : points répartis dans une coquille lointaine, tirés avec la graine donnée.
+ * Poussière ambiante : grains neutres, décoratifs (pas des passages), tirés avec la graine donnée. Une part
+ * dessine un disque galactique fin à deux bras spiraux autour du prisme (le plan de la galaxie), le reste
+ * remplit un grand volume aplati. Elle donne de la profondeur et une allure de galaxie, sans couleur de type.
  * @param {number} count
  * @param {() => number} random générateur de rng.js
- * @param {{inner?: number, outer?: number}} [options]
+ * @param {{inner?: number, outer?: number, disc?: number}} [options] rayons du volume ; disc : part du disque
  * @returns {{positions: Float32Array, seeds: Float32Array}}
  */
-export function dustField(count, random, { inner = 24, outer = 60 } = {}) {
+export function dustField(count, random, { inner = 4, outer = 46, disc = 0.55 } = {}) {
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count);
+  const inDisc = Math.round(count * disc);
   for (let i = 0; i < count; i++) {
-    const y = random() * 2 - 1;
-    const theta = random() * Math.PI * 2;
-    const ring = Math.sqrt(1 - y * y);
-    const r = inner + (outer - inner) * Math.cbrt(random());
-    positions[i * 3] = Math.cos(theta) * ring * r;
-    positions[i * 3 + 1] = y * r * 0.8;
-    positions[i * 3 + 2] = Math.sin(theta) * ring * r;
+    if (i < inDisc) {
+      // Bras spiraux logarithmiques : angle = enroulement × ln(r) + bras, écart gaussien qui s'élargit.
+      const r = 3.2 + 26 * random() ** 0.8;
+      const arm = (Math.floor(random() * 2) % 2) * Math.PI;
+      const spread = gaussian(random) * (0.22 + r * 0.012);
+      const angle = 2.4 * Math.log(r) + arm + spread;
+      const height = gaussian(random) * (0.12 + r * 0.018);
+      positions[i * 3] = Math.cos(angle) * r;
+      positions[i * 3 + 1] = height;
+      positions[i * 3 + 2] = Math.sin(angle) * r;
+    } else {
+      const y = random() * 2 - 1;
+      const theta = random() * Math.PI * 2;
+      const ring = Math.sqrt(1 - y * y);
+      const r = inner + (outer - inner) * Math.sqrt(random());
+      positions[i * 3] = Math.cos(theta) * ring * r;
+      positions[i * 3 + 1] = y * r * 0.6;
+      positions[i * 3 + 2] = Math.sin(theta) * ring * r;
+    }
     seeds[i] = random();
   }
   return { positions, seeds };
+}
+
+/**
+ * Tirage gaussien centré réduit (Box-Muller).
+ * @param {() => number} random
+ */
+function gaussian(random) {
+  return Math.sqrt(-2 * Math.log(Math.max(1e-6, random()))) * Math.cos(random() * Math.PI * 2);
 }
 
 function cross(a, b) {

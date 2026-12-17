@@ -1,14 +1,23 @@
 /**
- * Galaxie v0 (palier 1) : une étoile par passage, une constellation par document, poussière de fond.
- * Un seul `Points`, donc un seul appel de dessin (plus un dans la passe de transmission du prisme).
+ * Galaxie (THE_PLAN §3.1, §4.6) : une étoile par passage, une constellation par document, en particules fines
+ * et nettes. Un seul `Points`, donc un seul appel de dessin.
  *
- * Le matériau n'est pas « transparent » au sens de three : avec un mélange additif, il est rangé parmi
- * les objets opaques, donc rendu dans la passe de transmission. Les étoiles restent visibles à travers
- * le verre du prisme. Le mélange additif s'applique quand même (WebGLState ignore `transparent` hors
- * NormalBlending) ; depthWrite reste faux.
+ * - Chaque document est une petite coquille aplatie (world/layout.js) : ses étoiles réelles (une par passage)
+ *   sont des points plus brillants et un peu plus grands, légèrement teintés par le type (pdf ambre, docx
+ *   violet, txt turquoise) ; une nébuleuse de grains neutres, bien plus fins et plus faibles, dessine sa
+ *   coquille (silhouette éclairée par l'angle de vue).
+ * - Une poussière ambiante neutre et très faible donne de la profondeur.
+ * Règle « tout ce qui est montré est vrai » : nébuleuses et poussière sont gris bleuté, jamais colorées par
+ * le type, jamais comptées ; le nombre d'étoiles colorées est exactement le nombre de passages affichés.
+ * - Fondu de profondeur : les points lointains s'effacent.
+ * - Entrée : reveal() fait converger les points vers leur place (World l'appelle à la création).
  *
- * Ordre du tampon : [étoiles réelles | ancres des documents | poussière]. L'indice d'une étoile réelle
- * est celui de layout.index (chunk_id vers indice).
+ * Mélange additif, depthWrite faux ; le matériau reste rangé parmi les objets opaques (WebGLState applique le
+ * mélange additif quand même hors NormalBlending).
+ *
+ * Ordre du tampon : [étoiles réelles | ancres des documents | nébuleuses | poussière]. L'indice d'une étoile
+ * réelle est celui de layout.index (chunk_id vers indice). Les ancres (centres des documents) ne sont pas
+ * dessinées : elles gardent la place des marques d'arrivée de M4.
  *
  * Palier 2 :
  * - M4 : addStars() ajoute les étoiles d'un document déposé sans recalculer les autres ; `birth` les
@@ -19,7 +28,7 @@
  * Aucun de ces réglages n'ajoute d'appel de dessin : tout passe par les uniforms et deux attributs.
  *
  * Palier 4 (M10) :
- * - finale : morphTo(targets) fait migrer les étoiles (puis la poussière) vers les points du logo
+ * - finale : morphTo(targets) fait migrer les étoiles (puis le décor) vers les points du logo
  *   (LogoStars.getTargets), morphBack() les ramène exactement à leur place ; `morph` (0 à 1) est animable ;
  * - carte : setTypeFilter(types), focusDocument(id) (constellation mise en avant, renvoie son centre) et
  *   pickStar() (étoile visible sous un point de l'écran, pour le clic).
@@ -35,27 +44,45 @@ import {
   Matrix4,
   Points,
   ShaderMaterial,
+  Vector2,
   Vector3,
 } from 'three';
 import vertexShader from '../shaders/galaxy.vert.glsl';
 import fragmentShader from '../shaders/galaxy.frag.glsl';
-import { DUST_TYPE, dustField, layoutConstellations, layoutDocument } from '../world/layout.js';
+import { DUST_TYPE, dustField, layoutConstellations, layoutDocument, nebulaPoints } from '../world/layout.js';
 import { PALETTE } from '../world/palette.js';
 import { hash01, mulberry32 } from '../world/rng.js';
-import { pointScale } from '../world/screen.js';
 import { easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
-const DUST_COUNT = Object.freeze({ ultra: 2400, haute: 1600, basse: 700, repli: 0 });
+/** Poussière ambiante par niveau. */
+export const DUST_COUNT = Object.freeze({ ultra: 16000, haute: 11000, basse: 4000, repli: 0 });
+/** Grains de nébuleuse d'un document de n passages : (BASE + PER_SQRT × √n) × échelle du niveau. */
+const NEBULA = Object.freeze({ base: 260, perSqrt: 130 });
+const NEBULA_SCALE = Object.freeze({ ultra: 1.5, haute: 1, basse: 0.4, repli: 0 });
+/** Plafond des grains de nébuleuse (toutes constellations) : au-delà, chaque nébuleuse est réduite d'autant. */
+export const NEBULA_CAP = Object.freeze({ ultra: 50000, haute: 30000, basse: 9000, repli: 0 });
 const STAR_CAP = Object.freeze({ ultra: 20000, haute: 20000, basse: 8000, repli: 0 });
-/** Taille de base (unités du monde) et gain d'éclat par niveau : sans bloom, la basse compense un peu. */
+/**
+ * Apparence par niveau : multiplicateur des diamètres, éclat des étoiles, éclat du décor (nébuleuses et
+ * poussière). Plus de grains en ultra : chacun un peu moins lumineux. La basse rend sans post-traitement.
+ */
 const LOOK = Object.freeze({
-  ultra: { size: 0.08, gain: 1 },
-  haute: { size: 0.08, gain: 1 },
-  basse: { size: 0.09, gain: 1.25 },
+  ultra: { size: 1, gain: 1.2, decor: 0.8 },
+  haute: { size: 1, gain: 1.2, decor: 1 },
+  basse: { size: 1.08, gain: 1.35, decor: 1.5 },
 });
-const SIZE_STAR = 1;
-const SIZE_ANCHOR = 2.4;
-const SIZE_DUST = 0.75;
+/** Diamètres de base (pixels CSS, à la profondeur de référence). */
+const SIZE_STAR = 2.2;
+const SIZE_NEBULA = 0.95;
+const SIZE_DUST = 1.0;
+/** Profondeur où les diamètres valent leur valeur de base (station d'accueil : la galaxie à ~15 unités). */
+const REF_DEPTH = 16;
+/** Fondu de profondeur : pleine lumière avant, 16 % au-delà de la fin. */
+const FADE = Object.freeze({ near: 14, far: 44 });
+/** Codes de nature des points (attribut aKind du shader). */
+const KIND = Object.freeze({ star: 0, anchor: 1, nebula: 2, dust: 3 });
+/** Durée de l'entrée (s). */
+const REVEAL_DURATION = 1.4;
 /** Rotation lente de toute la galaxie (radians par seconde de temps de mouvement). */
 const SPIN = 0.008;
 const DUST_SEED = 0x7e5c0;
@@ -71,8 +98,8 @@ const PICK_RADIUS = 22;
 const PICK_STAR_RADIUS = 14;
 /** Types de documents filtrables, dans l'ordre de leur code (aType). */
 export const STAR_TYPES = Object.freeze(['pdf', 'docx', 'txt']);
-/** Indice « aucune » pour uFocusRange (hors du tampon). */
-const NO_INDEX = -10;
+/** Indice « aucun document » pour uFocusDoc. */
+const NO_DOC = -10;
 
 const _v = new Vector3();
 const _right = new Vector3();
@@ -113,8 +140,11 @@ export class Galaxy {
     this._focus = new Ramp(0);
     /** @type {number | null} */
     this._focusId = null;
-    /** @type {Map<number, [number, number]> | null} indices [début, fin[ des étoiles de chaque document */
-    this._ranges = null;
+    this._reveal = new Ramp(1);
+    this._phase = 0;
+    this._lastT = 0;
+    /** Grains de décor (nébuleuses puis poussière) du tampon courant. */
+    this._decorCount = 0;
     this.camera = ctx.camera ?? null;
     this._viewW = 1280;
     this._viewH = 720;
@@ -124,12 +154,16 @@ export class Galaxy {
       fragmentShader,
       uniforms: {
         uTime: { value: 0 },
-        uScale: { value: 800 },
-        uSize: { value: 0.07 },
-        uPixelRatio: { value: 1 },
+        uPhase: { value: 0 },
+        uSize: { value: 1 },
+        uRefDepth: { value: REF_DEPTH },
+        uPixelRatio: { value: ctx.viewport?.pixelRatio ?? 1 },
         uTwinkle: { value: this.reducedMotion ? 0 : 1 },
         uOpacity: { value: 1 },
         uBrightness: { value: 1 },
+        uDecor: { value: 1 },
+        uFade: { value: new Vector2(FADE.near, FADE.far) },
+        uReveal: { value: 1 },
         uField: { value: 0 },
         uThreshold: { value: DEFAULT_THRESHOLD },
         uShockOrigin: { value: new Vector3() },
@@ -143,15 +177,12 @@ export class Galaxy {
         uMorph: { value: 0 },
         uTypeMask: { value: new Vector3(1, 1, 1) },
         uFocus: { value: 0 },
-        uFocusRange: { value: new Vector3(NO_INDEX, NO_INDEX, NO_INDEX) },
+        uFocusDoc: { value: NO_DOC },
         uColors: {
-          value: [
-            new Color(PALETTE.pdf),
-            new Color(PALETTE.docx),
-            new Color(PALETTE.txt),
-            new Color(PALETTE.dim),
-          ],
+          value: [new Color(PALETTE.pdf), new Color(PALETTE.docx), new Color(PALETTE.txt)],
         },
+        uStarColor: { value: new Color(PALETTE.text) },
+        uDustColor: { value: new Color('#8a9bc4') },
         uFarColor: { value: new Color(PALETTE.cold) },
         uNearColor: { value: new Color(PALETTE.answer) },
       },
@@ -261,9 +292,9 @@ export class Galaxy {
     this.material.uniforms.uMorph.value = this._morph.value;
   }
 
-  /** Nombre de points qui peuvent rejoindre le logo (étoiles réelles, puis poussière ; pas les ancres). */
+  /** Nombre de points qui peuvent rejoindre le logo (étoiles réelles, puis décor ; pas les ancres). */
   get morphCapacity() {
-    return this.layout.count + (this._dust?.seeds.length ?? 0);
+    return this.layout.count + this._decorCount;
   }
 
   /** Nombre de points désignés pour la finale en cours (0 sans finale). */
@@ -599,7 +630,7 @@ export class Galaxy {
 
   /**
    * Désigne les points du logo : chaque point du logo reçoit une étoile (puis, s'il en manque, un grain de
-   * poussière), appariés de gauche à droite à l'écran pour un trajet sans croisement brutal. S'il y a plus
+   * décor : nébuleuse ou poussière), appariés de gauche à droite à l'écran pour un trajet sans croisement brutal. S'il y a plus
    * d'étoiles que de points, une étoile sur k est prise (les autres s'estompent pendant la finale) ; s'il y
    * en a moins, une partie régulière des points du logo est gardée. Ne change pas `morph`.
    * @param {Float32Array | number[] | null} targets positions du monde (x, y, z), LogoStars.getTargets() ;
@@ -637,6 +668,24 @@ export class Galaxy {
     if (this._morph.value === 0) this.setMorphTargets(null);
   }
 
+  // --- Entrée ---
+
+  /**
+   * Entrée : les points convergent vers leur place et s'allument.
+   * @param {{duration?: number}} [options] immédiat en mouvement réduit
+   * @returns {Promise<void>}
+   */
+  reveal({ duration = REVEAL_DURATION } = {}) {
+    if (this.reducedMotion || duration <= 0) {
+      this._reveal.set(1);
+      this.material.uniforms.uReveal.value = 1;
+      return Promise.resolve();
+    }
+    this._reveal.set(0);
+    this.material.uniforms.uReveal.value = 0;
+    return this._reveal.start(1, duration, easeOutCubic);
+  }
+
   // --- Carte (M10) ---
 
   /**
@@ -667,7 +716,8 @@ export class Galaxy {
     const time = this.reducedMotion ? 0 : duration;
     const center = documentId === null ? null : this.getDocumentCenter(documentId);
     this._focusId = center ? documentId : null;
-    if (center) this._applyFocusRange();
+    // Fin de mise en avant : le document garde son indice le temps du fondu (update() le retire à 0).
+    if (center || time === 0) this._applyFocusRange();
     void this._focus.start(center ? 1 : 0, time, easeOutCubic);
     this.material.uniforms.uFocus.value = this._focus.value;
     return center;
@@ -723,7 +773,6 @@ export class Galaxy {
    */
   setViewport(viewport) {
     const u = this.material.uniforms;
-    u.uScale.value = viewport.pointScale ?? pointScale(viewport.bufferHeight, viewport.fov);
     u.uPixelRatio.value = viewport.pixelRatio;
     this._viewW = viewport.width;
     this._viewH = viewport.height;
@@ -736,6 +785,10 @@ export class Galaxy {
   update(dt, t) {
     const u = this.material.uniforms;
     u.uTime.value = t;
+    this._phase += Math.min(Math.max(t - this._lastT, 0), 0.1);
+    this._lastT = t;
+    u.uPhase.value = this._phase;
+    if (this._reveal.step(dt)) u.uReveal.value = this._reveal.value;
     this.object3d.rotation.y = t * SPIN;
     if (this._birth >= 1 && this._birthTail < 0.1) {
       this._birthTail = Math.min(0.1, this._birthTail + dt * 0.2);
@@ -745,7 +798,10 @@ export class Galaxy {
     let typeChanged = false;
     for (const ramp of this._typeMask) typeChanged = ramp.step(dt) || typeChanged;
     if (typeChanged) this._applyTypeMask();
-    if (this._focus.step(dt)) u.uFocus.value = this._focus.value;
+    if (this._focus.step(dt)) {
+      u.uFocus.value = this._focus.value;
+      if (this._focusId === null && this._focus.value === 0) this._applyFocusRange();
+    }
   }
 
   /** @param {string} level */
@@ -761,6 +817,10 @@ export class Galaxy {
   setReducedMotion(reduced) {
     this.reducedMotion = reduced;
     this.material.uniforms.uTwinkle.value = reduced ? 0 : 1;
+    if (reduced) {
+      this._reveal.set(1);
+      this.material.uniforms.uReveal.value = 1;
+    }
   }
 
   dispose() {
@@ -775,6 +835,7 @@ export class Galaxy {
     const look = LOOK[this.quality] ?? LOOK.haute;
     const u = this.material.uniforms;
     u.uSize.value = look.size;
+    u.uDecor.value = look.decor;
     u.uBrightness.value = this._brightness * look.gain;
   }
 
@@ -787,7 +848,6 @@ export class Galaxy {
     const old = this.object3d.geometry;
     this.object3d.geometry = this._buildGeometry();
     old.dispose();
-    this._ranges = null;
     // Le top-K, les arrivées de M4 et la finale survivent à une reconstruction (changement de niveau,
     // données rechargées).
     if (this._hits.length) this.setHits(this._hits);
@@ -827,6 +887,7 @@ export class Galaxy {
         typeCode: doc.typeCode,
         center: doc.center,
         stars: n,
+        shape: doc.shape,
       },
     ];
     this.layout = {
@@ -896,33 +957,11 @@ export class Galaxy {
     this.material.uniforms.uTypeMask.value.set(m[0].value, m[1].value, m[2].value);
   }
 
-  /** Indices [début, fin[ des étoiles de chaque document (contiguës dans le tampon), calculés à la demande. */
-  _documentRanges() {
-    if (this._ranges) return this._ranges;
-    const docOf = new Map();
-    for (const star of this._data?.stars ?? []) docOf.set(star.chunk_id, star.document_id);
-    /** @type {Map<number, [number, number]>} */
-    const ranges = new Map();
-    const ids = this.layout.chunkIds;
-    for (let i = 0; i < ids.length; i++) {
-      const doc = docOf.get(ids[i]);
-      if (doc === undefined) continue;
-      const range = ranges.get(doc);
-      if (range) range[1] = i + 1;
-      else ranges.set(doc, [i, i + 1]);
-    }
-    this._ranges = ranges;
-    return ranges;
-  }
-
+  /** Document mis en avant : son indice dans layout.documents (attribut aDoc), ou aucun. */
   _applyFocusRange() {
-    const range = this._focusId === null ? null : this._documentRanges().get(this._focusId);
-    const anchor = this.layout.documents.findIndex((d) => d.id === this._focusId);
-    this.material.uniforms.uFocusRange.value.set(
-      range ? range[0] : NO_INDEX,
-      range ? range[1] : NO_INDEX,
-      anchor >= 0 ? this.layout.count + anchor : NO_INDEX,
-    );
+    const index =
+      this._focusId === null ? -1 : this.layout.documents.findIndex((d) => d.id === this._focusId);
+    this.material.uniforms.uFocusDoc.value = index >= 0 ? index : NO_DOC;
   }
 
   /**
@@ -938,12 +977,12 @@ export class Galaxy {
     const targets = this._morphTargets;
     if (!targets) return 0;
 
-    // Points candidats : étoiles réelles, puis poussière (les ancres, trop grosses, s'estompent).
+    // Points candidats : étoiles réelles, puis décor (nébuleuses et poussière) ; jamais les ancres.
     const stars = this.layout.count;
-    const dustCount = this._dust?.seeds.length ?? 0;
-    const dustStart = stars + this.layout.documents.length;
+    const decorCount = this._decorCount;
+    const decorStart = stars + this.layout.documents.length;
     const wanted = Math.floor(targets.length / 3);
-    const m = Math.min(wanted, stars + dustCount);
+    const m = Math.min(wanted, stars + decorCount);
     if (m === 0) return 0;
     const points = new Uint32Array(m);
     if (stars >= m) {
@@ -951,7 +990,7 @@ export class Galaxy {
     } else {
       for (let k = 0; k < stars; k++) points[k] = k;
       const extra = m - stars;
-      for (let k = 0; k < extra; k++) points[stars + k] = dustStart + Math.floor((k * dustCount) / extra);
+      for (let k = 0; k < extra; k++) points[stars + k] = decorStart + Math.floor((k * decorCount) / extra);
     }
     // Points du logo gardés : tous, ou une partie régulière s'il manque des étoiles.
     const chosen = new Uint32Array(m);
@@ -997,15 +1036,21 @@ export class Galaxy {
     const layout = this.layout;
     const dustCount = DUST_COUNT[this.quality] ?? DUST_COUNT.haute;
     if (!this._dust || this._dust.seeds.length !== dustCount) {
-      // Graine fixe : le fond étoilé est le même pour tout le monde et à chaque visite.
+      // Graine fixe : le fond est le même pour tout le monde et à chaque visite.
       this._dust = dustField(dustCount, mulberry32(DUST_SEED));
     }
+    const nebulae = this._nebulae();
+    const nebulaCount = nebulae.reduce((sum, n) => sum + n.seeds.length, 0);
     const stars = layout.count;
     const anchors = layout.documents.length;
-    const total = stars + anchors + dustCount;
+    const total = stars + anchors + nebulaCount + dustCount;
+    this._decorCount = nebulaCount + dustCount;
 
     const position = new Float32Array(total * 3);
+    const normal = new Float32Array(total * 3);
     const aType = new Float32Array(total);
+    const aKind = new Float32Array(total);
+    const aDoc = new Float32Array(total);
     const aSeed = new Float32Array(total);
     const aSize = new Float32Array(total);
     const aDist = new Float32Array(total).fill(1);
@@ -1014,28 +1059,51 @@ export class Galaxy {
     const aTarget = new Float32Array(total * 3);
     const aMorph = new Float32Array(total);
 
+    // Étoiles réelles : nature 0, indice de leur document.
     position.set(layout.positions, 0);
     aType.set(layout.types, 0);
     aSeed.set(layout.seeds, 0);
-    aSize.fill(SIZE_STAR, 0, stars);
+    const docIndex = this._starDocuments();
+    for (let i = 0; i < stars; i++) {
+      aDoc[i] = docIndex[i];
+      aSize[i] = SIZE_STAR * (0.85 + 0.3 * fract(layout.seeds[i] * 3.7));
+    }
 
     layout.documents.forEach((doc, k) => {
       const i = stars + k;
       position.set(doc.center, i * 3);
       aType[i] = doc.typeCode;
+      aKind[i] = KIND.anchor;
+      aDoc[i] = k;
       aSeed[i] = (doc.id * 0.618034) % 1;
-      aSize[i] = SIZE_ANCHOR;
     });
 
-    const dustStart = stars + anchors;
-    position.set(this._dust.positions, dustStart * 3);
-    aSeed.set(this._dust.seeds, dustStart);
-    aType.fill(DUST_TYPE, dustStart);
-    aSize.fill(SIZE_DUST, dustStart);
+    let w = stars + anchors;
+    nebulae.forEach((nebula, k) => {
+      const n = nebula.seeds.length;
+      position.set(nebula.positions, w * 3);
+      normal.set(nebula.normals, w * 3);
+      aSeed.set(nebula.seeds, w);
+      aType.fill(layout.documents[k].typeCode, w, w + n);
+      aKind.fill(KIND.nebula, w, w + n);
+      aDoc.fill(k, w, w + n);
+      for (let i = w; i < w + n; i++) aSize[i] = SIZE_NEBULA * (0.8 + 0.45 * aSeed[i]);
+      w += n;
+    });
+
+    position.set(this._dust.positions, w * 3);
+    aSeed.set(this._dust.seeds, w);
+    aType.fill(DUST_TYPE, w);
+    aKind.fill(KIND.dust, w);
+    aDoc.fill(-1, w);
+    for (let i = w; i < total; i++) aSize[i] = SIZE_DUST * (0.6 + 0.8 * aSeed[i]);
 
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(position, 3));
+    geometry.setAttribute('aNormal', new BufferAttribute(normal, 3));
     geometry.setAttribute('aType', new BufferAttribute(aType, 1));
+    geometry.setAttribute('aKind', new BufferAttribute(aKind, 1));
+    geometry.setAttribute('aDoc', new BufferAttribute(aDoc, 1));
     geometry.setAttribute('aSeed', new BufferAttribute(aSeed, 1));
     geometry.setAttribute('aSize', new BufferAttribute(aSize, 1));
     geometry.setAttribute('aDist', new BufferAttribute(aDist, 1).setUsage(DynamicDrawUsage));
@@ -1045,4 +1113,38 @@ export class Galaxy {
     geometry.setAttribute('aMorph', new BufferAttribute(aMorph, 1).setUsage(DynamicDrawUsage));
     return geometry;
   }
+
+  /**
+   * Indice (dans layout.documents) du document de chaque étoile réelle.
+   * @returns {Float32Array}
+   */
+  _starDocuments() {
+    const out = new Float32Array(this.layout.count);
+    const docOf = new Map();
+    for (const star of this._data?.stars ?? []) docOf.set(star.chunk_id, star.document_id);
+    const rank = new Map(this.layout.documents.map((d, k) => [d.id, k]));
+    this.layout.chunkIds.forEach((chunkId, i) => {
+      out[i] = rank.get(docOf.get(chunkId)) ?? -1;
+    });
+    return out;
+  }
+
+  /**
+   * Nébuleuses des documents du niveau courant (grains neutres de décor), réduites ensemble au-delà du plafond.
+   * @returns {Array<{positions: Float32Array, normals: Float32Array, seeds: Float32Array}>}
+   */
+  _nebulae() {
+    const scale = NEBULA_SCALE[this.quality] ?? NEBULA_SCALE.haute;
+    const cap = NEBULA_CAP[this.quality] ?? NEBULA_CAP.haute;
+    const docs = this.layout.documents;
+    const wanted = docs.map((d) => (NEBULA.base + NEBULA.perSqrt * Math.sqrt(Math.max(1, d.stars))) * scale);
+    const sum = wanted.reduce((a, b) => a + b, 0);
+    const ratio = sum > cap ? cap / sum : 1;
+    return docs.map((doc, k) => nebulaPoints(doc.center, doc.shape, doc.id, Math.round(wanted[k] * ratio)));
+  }
+}
+
+/** @param {number} x */
+function fract(x) {
+  return x - Math.floor(x);
 }

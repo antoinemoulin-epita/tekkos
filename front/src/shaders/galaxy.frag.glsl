@@ -1,14 +1,18 @@
-// Disque lumineux d'une étoile : cœur net et halo doux, en mélange additif.
+// Points de la galaxie : disque net (bord adouci sur un pixel) ; les étoiles allumées, survolées ou qui
+// arrivent portent en plus un halo doux et court. Mélange additif. Pas de boucle ni de branche.
 varying vec3 vColor;
 varying float vAlpha;
+varying float vDiameter;
+varying float vSprite;
+varying float vHalo;
 
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  float core = 1.0 - smoothstep(0.0, 0.32, d);
-  float halo = pow(max(1.0 - d, 0.0), 3.0);
-  float alpha = (core + halo * 0.55) * vAlpha;
+  float r = length(gl_PointCoord - 0.5) * vSprite;
+  float core = clamp(vDiameter * 0.5 + 0.5 - r, 0.0, 1.0);
+  float halo = vHalo * exp(-(r * r) / (vDiameter * vDiameter * 1.1)) * 0.3;
+  float alpha = (core + halo) * vAlpha;
   if (alpha < 0.002) discard;
-  gl_FragColor = vec4(vColor * (1.0 + core * 0.6), alpha);
+  gl_FragColor = vec4(vColor, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

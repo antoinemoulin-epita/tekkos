@@ -1,5 +1,5 @@
 // Palier 4 et corrections demandées par les séquences, testés par leur logique, sans WebGL :
-// éclats du prisme, garde-fou des clignements, finale (logo, morphose), carte (filtre, mise en avant, clic),
+// panne du prisme de lumière (éclats de grains), garde-fou des clignements, finale (logo, morphose), carte (filtre, mise en avant, clic),
 // étoiles cachées conservées au rechargement, trajet de la capsule, arrêt et pose de la caméra.
 import { describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera, Vector3 } from 'three';
@@ -13,14 +13,7 @@ import {
   maskFromImage,
   sampleMask,
 } from '../../front/src/objects/LogoStars.js';
-import { createShardGeometry, Prism, SHARD_COUNT } from '../../front/src/objects/Prism.js';
-import {
-  buildShardGeometry,
-  clipPolyhedron,
-  extrudeSection,
-  fracture,
-  massProperties,
-} from '../../front/src/objects/prism-shards.js';
+import { createPrismGeometry, Prism, SHARD_COUNT } from '../../front/src/objects/Prism.js';
 import { CameraRig, STATIONS } from '../../front/src/world/camera-rig.js';
 import { PostFX } from '../../front/src/world/postfx.js';
 import { mulberry32 } from '../../front/src/world/rng.js';
@@ -45,61 +38,14 @@ function run(object, seconds) {
   for (let t = 0; t < seconds; t += 1 / 60) object.update(1 / 60, t);
 }
 
-function square(n) {
-  const section = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    section.push({ x: Math.cos(a), y: Math.sin(a) });
-  }
-  return section;
-}
-
-describe('éclats procéduraux du prisme', () => {
-  it('coupe un polyèdre convexe en deux moitiés dont les volumes s’ajoutent', () => {
-    const cube = extrudeSection(square(4), 2);
-    const total = massProperties(cube).volume;
-    expect(total).toBeCloseTo(4, 5);
-    const n = new Vector3(1, 1, 0).normalize();
-    const a = clipPolyhedron(cube, n, -0.1);
-    const b = clipPolyhedron(cube, n.clone().negate(), 0.1);
-    expect(massProperties(a).volume + massProperties(b).volume).toBeCloseTo(total, 6);
-    // La coupe ferme chaque moitié par une face intérieure.
-    expect(a.faces.some((f) => f.inner)).toBe(true);
-  });
-
-  it('pave exactement le prisme avec le nombre d’éclats voulu, mêmes éclats à chaque fois', () => {
-    const base = extrudeSection(square(24), 2.5);
-    const total = massProperties(base).volume;
-    const shards = fracture(base, 18, mulberry32(3));
-    expect(shards).toHaveLength(18);
-    const sum = shards.reduce((s, p) => s + massProperties(p).volume, 0);
-    expect(sum).toBeCloseTo(total, 6);
-    const again = fracture(base, 18, mulberry32(3));
-    expect(massProperties(again[5]).volume).toBe(massProperties(shards[5]).volume);
-  });
-
-  it('fusionne les éclats dans une géométrie aux attributs du shader', () => {
-    const shards = fracture(extrudeSection(square(12), 2), 12, mulberry32(5));
-    const geometry = buildShardGeometry(shards, mulberry32(6));
-    const count = geometry.getAttribute('position').count;
-    expect(count % 3).toBe(0);
-    for (const name of ['normal', 'aCenter', 'aDrift', 'aInner']) {
-      expect(geometry.getAttribute(name).count).toBe(count);
-    }
-    expect(geometry.getAttribute('aSpin').itemSize).toBe(4);
-    const inner = Array.from(geometry.getAttribute('aInner').array);
-    expect(inner.some((v) => v === 1)).toBe(true);
-    expect(inner.some((v) => v === 0)).toBe(true);
-  });
-
-  it('12 éclats en basse, 18 en haute, 24 en ultra ; géométrie légère', () => {
+describe('éclats du prisme de lumière', () => {
+  it('12 éclats en basse, 18 en haute, 24 en ultra ; un numéro d’éclat par grain', () => {
     for (const level of ['basse', 'haute', 'ultra']) {
-      const geometry = createShardGeometry(SHARD_COUNT[level]);
-      const centers = new Set();
-      const c = geometry.getAttribute('aCenter');
-      for (let i = 0; i < c.count; i++) centers.add(`${c.getX(i)},${c.getY(i)},${c.getZ(i)}`);
-      expect(centers.size).toBe(SHARD_COUNT[level]);
-      expect(c.count / 3).toBeLessThan(3000);
+      const { geometry, shards } = createPrismGeometry(level);
+      const ids = new Set(Array.from(geometry.getAttribute('aShard').array));
+      expect(ids.size).toBe(SHARD_COUNT[level]);
+      expect(shards.centers).toHaveLength(SHARD_COUNT[level] * 3);
+      geometry.dispose();
     }
   });
 });
@@ -127,32 +73,30 @@ describe('garde-fou des clignements', () => {
 });
 
 describe('Prism, panne (M9)', () => {
-  it('remplace le verre par ses éclats, puis le rend intact', async () => {
+  it('écarte les éclats de grains, puis les remet exactement en place', async () => {
     const prism = new Prism({ quality: 'haute' });
-    expect(prism.shards.visible).toBe(false);
+    const u = prism.material.uniforms;
     expect(prism.fractured).toBe(false);
     prism.shatter = 0.5;
-    expect(prism.glass.visible).toBe(false);
-    expect(prism.shards.visible).toBe(true);
-    expect(prism.shardUniforms.uShatter.value).toBe(0.5);
-    // Même position : les éclats sont dans le groupe du prisme.
-    expect(prism.shards.parent).toBe(prism.object3d);
+    expect(prism.fractured).toBe(true);
+    expect(u.uShatter.value).toBe(0.5);
+    // Un seul objet dessiné : les éclats sont les grains du prisme, dans son groupe.
+    expect(prism.points.parent).toBe(prism.object3d);
 
     const fractured = prism.fracture({ duration: 0.5 });
     run(prism, 0.6);
     await fractured;
     expect(prism.shatter).toBe(1);
     expect(prism.alertGlow).toBe(1);
-    expect(prism.shardUniforms.uAlert.value).toBeGreaterThan(0);
-    expect(prism.core.visible).toBe(true);
+    expect(u.uAlert.value).toBeGreaterThan(0);
 
     const back = prism.reassemble({ duration: 0.5 });
     run(prism, 0.6);
     await back;
     expect(prism.shatter).toBe(0);
     expect(prism.alertGlow).toBe(0);
-    expect(prism.glass.visible).toBe(true);
-    expect(prism.shards.visible).toBe(false);
+    expect(u.uShatter.value).toBe(0);
+    expect(prism.fractured).toBe(false);
   });
 
   it('plafonne le battement et filtre une lueur animée trop vite', () => {
@@ -167,24 +111,31 @@ describe('Prism, panne (M9)', () => {
     expect(prism._guard.onsets).toBeLessThanOrEqual(MAX_FLASHES_PER_SECOND * 2 + 1);
   });
 
-  it('en mouvement réduit : fissures sans envol', async () => {
+  it('en mouvement réduit : fissures sans envol, ni frémissement ni tourbillon', async () => {
     const prism = new Prism({ quality: 'haute', reducedMotion: true });
     const done = prism.fracture();
     run(prism, 0.3);
     await done;
     expect(prism.shatter).toBeGreaterThan(0);
     expect(prism.shatter).toBeLessThan(0.2);
+    prism.setState('alert');
+    run(prism, 0.5);
+    expect(prism.material.uniforms.uShiver.value).toBe(0);
+    prism.setState('thinking');
+    run(prism, 0.5);
+    expect(prism.material.uniforms.uSwirl.value).toBe(0);
   });
 
-  it('change de verre et de découpe au changement de niveau, libère tout à dispose()', () => {
+  it('change de découpe au changement de niveau, libère tout à dispose()', () => {
     const prism = new Prism({ quality: 'haute' });
-    const material = vi.spyOn(prism.shards.material, 'dispose');
-    const geometry = vi.spyOn(prism.shards.geometry, 'dispose');
+    const geometry = vi.spyOn(prism.geometry, 'dispose');
     prism.setQuality('basse');
-    expect(material).toHaveBeenCalled();
     expect(geometry).toHaveBeenCalled();
-    expect(prism.shards.material.transmission).toBe(0);
-    const spies = [vi.spyOn(prism.shards.geometry, 'dispose'), vi.spyOn(prism.shards.material, 'dispose')];
+    expect(new Set(Array.from(prism.geometry.getAttribute('aShard').array)).size).toBe(SHARD_COUNT.basse);
+    // Les éclats en trop du niveau précédent sont remis à zéro dans les uniforms.
+    const centers = prism.material.uniforms.uShardCenter.value;
+    expect(Array.from(centers.slice(SHARD_COUNT.basse * 3)).every((v) => v === 0)).toBe(true);
+    const spies = [vi.spyOn(prism.geometry, 'dispose'), vi.spyOn(prism.material, 'dispose')];
     prism.dispose();
     for (const spy of spies) expect(spy).toHaveBeenCalled();
   });
@@ -248,10 +199,11 @@ describe('Galaxy, finale (M10)', () => {
     return out;
   }
 
-  it('désigne étoiles puis poussière, chaque point du logo une seule fois, pas les ancres', () => {
+  it('désigne étoiles puis décor, chaque point du logo une seule fois, pas les ancres', () => {
     const galaxy = new Galaxy(ctx());
     galaxy.setData(demo);
-    expect(galaxy.morphCapacity).toBe(demo.stars.length + 1600);
+    const kinds = Array.from(galaxy.object3d.geometry.getAttribute('aKind').array);
+    expect(galaxy.morphCapacity).toBe(kinds.filter((k) => k !== 1).length);
     const n = galaxy.setMorphTargets(logoTargets(3000));
     expect(n).toBe(3000);
     const geometry = galaxy.object3d.geometry;
@@ -318,14 +270,23 @@ describe('Galaxy, carte (M10)', () => {
     const doc = demo.documents[3];
     const center = galaxy.focusDocument(doc.id, { duration: 0 });
     expect(center?.distanceTo(galaxy.getDocumentCenter(doc.id))).toBeLessThan(1e-9);
-    const [start, end, anchor] = galaxy.material.uniforms.uFocusRange.value.toArray();
+    // Le document mis en avant est désigné par son indice (attribut aDoc de ses étoiles et de sa nébuleuse).
+    const index = galaxy.documents.findIndex((d) => d.id === doc.id);
+    expect(galaxy.material.uniforms.uFocusDoc.value).toBe(index);
+    const aDoc = galaxy.object3d.geometry.getAttribute('aDoc').array;
     const ids = new Set(demo.stars.filter((s) => s.document_id === doc.id).map((s) => s.chunk_id));
-    expect(end - start).toBe(ids.size);
-    for (let i = start; i < end; i++) expect(ids.has(galaxy.layout.chunkIds[i])).toBe(true);
-    expect(anchor).toBe(galaxy.count + 3);
+    let inDoc = 0;
+    for (let i = 0; i < galaxy.count; i++) {
+      if (aDoc[i] === index) {
+        inDoc++;
+        expect(ids.has(galaxy.layout.chunkIds[i])).toBe(true);
+      }
+    }
+    expect(inDoc).toBe(ids.size);
     expect(galaxy.material.uniforms.uFocus.value).toBe(1);
     expect(galaxy.focusDocument(null, { duration: 0 })).toBeNull();
     expect(galaxy.material.uniforms.uFocus.value).toBe(0);
+    expect(galaxy.material.uniforms.uFocusDoc.value).toBeLessThan(0);
     expect(galaxy.focusDocument(999999)).toBeNull();
   });
 

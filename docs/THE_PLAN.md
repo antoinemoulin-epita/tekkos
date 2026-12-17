@@ -93,7 +93,7 @@ Les fichiers de chacun sont listés dans `.claude/ownership.json`. Le hook `guar
 
 ### 3.1 L'idée
 
-Un prisme de verre décompose les documents en lumière. Chaque passage devient une étoile ; chaque document, une constellation. Une question se condense en sonde ; une onde part de la sonde et colore les étoiles selon leur vraie distance à la question ; les K passages les plus proches s'allument ; des fils de lumière les portent vers le prisme, qui recompose la réponse.
+Un prisme de lumière décompose les documents en lumière. Chaque passage devient une étoile ; chaque document, une constellation. Une question se condense en sonde ; une onde part de la sonde et colore les étoiles selon leur vraie distance à la question ; les K passages les plus proches s'allument ; des fils de lumière les portent vers le prisme, qui recompose la réponse.
 
 La métaphore n'est pas décorative : c'est exactement le pipeline RAG imposé (§8), rendu visible. C'est l'argument de soutenance : **le spectacle explique le RAG**.
 
@@ -110,7 +110,15 @@ La métaphore n'est pas décorative : c'est exactement le pipeline RAG imposé (
 
 Disposition par défaut de la galaxie : **constellations par document** (une constellation par document, les étoiles dans l'ordre du texte). Elle ne dépend de personne et explique le découpage. La **carte sémantique** (positions calculées à partir des vecteurs) est un bonus du palier 4, possible seulement si B fournit les coordonnées (voir CONTRACTS R-B-09). Les textes de la page d'accueil ne prétendent jamais que les étoiles sont « placées par le sens » si la carte sémantique n'existe pas.
 
-À éviter : la composition plate et frontale « faisceau blanc, triangle, arc-en-ciel sur fond noir », trop connue (pochette d'album). Notre prisme est un objet 3D en verre, vu en perspective, au milieu d'étoiles.
+À éviter : la composition plate et frontale « faisceau blanc, triangle, arc-en-ciel sur fond noir », trop connue (pochette d'album). Notre prisme est un objet 3D vu en perspective, au milieu d'étoiles.
+
+**Facture du monde (refonte de décembre 2026).** Tout le monde 3D est fait de particules fines et nettes, sans verre ni modèle importé : la beauté vient de la densité et de la répartition, pas de la taille des points.
+
+- **Particules** : 1 à 2,5 px à l'écran (rapport de pixels compris), disque net au bord à peine adouci, faible éclat par grain, mélange additif, un seul appel de dessin par objet.
+- **Prisme de lumière** (remplace le prisme de verre) : 20 000 à 40 000 grains en haute (moins en basse, plus en ultra) tirés sur la surface d'un prisme triangulaire aux arêtes arrondies, avec des arêtes renforcées. Chaque grain a une normale : vu de profil il brille, vu de face il reste presque éteint, donc la silhouette et les arêtes sont dessinées par la lumière et les faces avant sont un voile presque transparent. Une teinte spectrale discrète borde la silhouette (rappel de la décomposition de la lumière). Un faisceau intérieur ténu monte doucement ; le prisme respire (bruit lent, quelques pixels). Au survol (hors interface), les grains proches du pointeur s'écartent puis reviennent avec un ressort ; rien en mouvement réduit ni en basse. États : réflexion (scintillement, léger tourbillon), réponse (lumière chaude qui monte de l'intérieur), alerte (teinte rouge, frémissement, 3 battements par seconde au plus). Panne : les grains partent par éclats (cellules de Voronoï) puis reviennent exactement en place.
+- **Galaxie** : chaque document est une petite coquille aplatie ; ses étoiles réelles (une par passage) sont des points plus brillants et un peu plus grands, légèrement teintés par le type. Une nébuleuse de grains neutres (gris bleuté), bien plus fins et plus faibles, dessine la coquille, et une poussière ambiante tout aussi neutre (dont un disque galactique à deux bras) donne la profondeur. Règle : seules les étoiles colorées sont des données ; leur nombre est exactement celui des passages affichés. Fondu de profondeur.
+- **Entrée** : à la première apparition du monde, les particules convergent vers leur place en 1,4 s (immédiat en mouvement réduit).
+- **Post-traitement sobre** : bloom léger et seuillé, aucun grain, aucune vignette, aucune aberration au repos (le brouillage est réservé à la panne M9), tone mapping linéaire ; fond `#05060A`.
 
 ### 3.2 Palette
 
@@ -249,14 +257,16 @@ tekkos/
 | Basecoat 1.4 | composants façon shadcn en HTML/CSS (+ petit JS), thème recalé sur la palette (`html.dark`) | beaux composants sans React | React : double routage avec PHP, hors sujet |
 | htmx 2.0.11 (épinglé `^2.0.11` ; htmx 4 est sur le tag `next`) | navigation `hx-boost`, formulaires progressifs | garde le canvas vivant entre les pages sans SPA | SPA : complexité inutile |
 | Three.js 0.187 (épinglé `~0.187.0` : pair de postprocessing) | monde 3D | référence, écosystème | renderer WebGPU : compatibilité et postprocessing |
-| postprocessing 6.39 (pmndrs) | bloom, aberration chromatique, bruit, vignette, SMAA | qualité et performances | EffectComposer de three : moins efficace |
+| postprocessing 6.39 (pmndrs) | bloom léger et seuillé ; aberration chromatique et grain réservés au brouillage de la panne (M9) ; tone mapping linéaire | qualité et performances, tampons HalfFloat pour l'accumulation additive des particules | EffectComposer de three : moins efficace ; SMAA et vignette : retirés (ils adoucissaient les grains d'un pixel) |
 | troika-three-text | texte net en 3D (SDF), en `configureTextBuilder({ useWorker: false })` avec une police `.woff` auto-hébergée | lisible à toute distance ; le worker de troika est bloqué par la CSP stricte | |
 | GSAP 3 (plugins gratuits inclus) | timelines, ScrollTrigger, SplitText, Flip, MorphSVG, CustomEase, DrawSVG | timelines imbriquées et étiquetées, pilotables depuis la boucle de rendu | Motion : SplitText payant (Motion+), moins adapté aux timelines imbriquées |
 | Lenis | défilement lissé | synchronisé avec ScrollTrigger sur le ticker de GSAP | |
 | pdfjs-dist 6 | page source rendue en texture (M6), `useWasm: false`, worker servi par notre domaine | chargé seulement quand on ouvre une source | |
 | Howler | sons | sprites, sourdine, compatibilité | |
 | vite-plugin-glsl | import des shaders avec `#include` | shaders lisibles | |
-| @gltf-transform/cli | optimisation des GLB : quantification (`KHR_mesh_quantization`) et textures WebP, sans meshopt ni draco | assets légers sans WebAssembly (la CSP stricte ne l'autorise pas) | meshopt, draco : exigent `'wasm-unsafe-eval'` |
+| @gltf-transform/cli | optimisation des GLB éventuels (logo 3D A3) : quantification (`KHR_mesh_quantization`) et textures WebP, sans meshopt ni draco | assets légers sans WebAssembly (la CSP stricte ne l'autorise pas) | meshopt, draco : exigent `'wasm-unsafe-eval'` |
+
+Prisme et galaxie sont entièrement procéduraux (particules, `front/src/objects/prism-sampling.js` et `world/layout.js`) : ni GLB de prisme, ni HDRI, ni transmission. Le prisme de verre (asset A1) et ses éclats (A2) ne sont plus nécessaires.
 | lil-gui, stats-gl | réglages et mesures (dev seulement) | | |
 | PHPMailer (ajouté au prompt 03c, dépendance Composer partagée signalée) | envoi des e-mails (SMTP) | Mailpit en local, serveur de prod ensuite | `mail()` seul : impossible à tester en local proprement |
 | Playwright, @axe-core/playwright, Vitest, ESLint, Prettier, Pint | tests et qualité | | |
@@ -301,7 +311,7 @@ tekkos/
 ### 4.6 Données qui alimentent le monde
 
 - **Étoiles** : `bridge/data.js` appelle `GET /galaxy_data.php` et émet `tekkos:galaxy`. Le point d'entrée A s'appuie sur `list_chunk_refs()` de B (CONTRACTS R-B-01) ; si la fonction n'existe pas encore, il renvoie la liste des documents sans étoiles et la galaxie affiche des constellations vides annoncées comme telles.
-- **Disposition « constellations »** (`world/layout.js`, déterministe) : les centres des documents sont répartis sur une coquille (spirale à angle d'or, rayon 9) ; les étoiles d'un document suivent un ruban hélicoïdal autour de son centre, dans l'ordre de `position`, longueur du ruban proportionnelle à √n ; petit décalage semé par `chunk_id`. Mêmes positions à chaque visite.
+- **Disposition « constellations »** (`world/layout.js`, déterministe) : les centres des documents sont répartis sur une coquille (spirale à angle d'or, rayon 9) ; chaque document est une petite coquille aplatie (orientation et aplatissement semés par son id, rayon croissant avec √n, plafonné) sur laquelle ses étoiles suivent une spirale de Fibonacci dans l'ordre de `position`, d'un pôle à l'autre ; petit décalage semé par `chunk_id`. Une nébuleuse de grains neutres (décor, jamais comptée) dessine la coquille. Mêmes positions à chaque visite.
 - **Question** : `bridge/sse.js` transforme le flux SSE en événements (`tekkos:retrieval`, `tekkos:token`, `tekkos:answer-done`, `tekkos:notfound`, `tekkos:incident`, `tekkos:error`).
 - **Distances pour toute la galaxie** : l'événement `retrieval` peut contenir `field`, la liste `[chunk_id, distance]` des 500 passages les plus proches (CONTRACTS C-01). Les étoiles absentes de `field` sont traitées comme lointaines. Sans `field`, seules les K étoiles du top sont colorées.
 
@@ -326,7 +336,8 @@ tekkos/
 | Triangles | ≤ 300 000 |
 | Étoiles | ≤ 20 000 en un seul appel de dessin (au-delà : échantillonnage annoncé) |
 | Résolution | DPR ≤ 2 (ultra), 1,5 (haute), 1 (basse) |
-| Transmission (verre) | un seul objet, le prisme ; désactivée en basse |
+| Transmission (verre) | aucune : le prisme est fait de particules |
+| Particules | haute : prisme 38 000 grains, galaxie ≈ 1 500 étoiles + nébuleuses (≤ 30 000) + poussière 11 000, un appel de dessin chacun ; basse : environ un tiers ; ultra : environ une fois et demie |
 | Mémoire GPU des textures | ≤ 64 Mo |
 | JS de l'interface (gzip) | ≤ 120 Ko avant le monde |
 | JS du monde (gzip) | ≤ 600 Ko, PDF.js chargé à la demande |

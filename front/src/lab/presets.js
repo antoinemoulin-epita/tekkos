@@ -8,6 +8,8 @@
  *
  * Exemple : /fx-lab.php?preset=onde&quality=haute&data=demo&seed=1&t=2&freeze=1
  * Palier 4 : fracture, reassemble (M9), finale-logo et carte (M10 ; data=demo20k pour 20 000 étoiles).
+ * Prisme de lumière : prisme-reflexion, prisme-reponse, prisme-alerte (états du prisme en gros plan) ; le
+ * pointeur agit en direct (sans freeze), l'entrée se voit au chargement sans freeze.
  * Les données viennent des fixtures de lab/fixtures/ (inventées, annoncées comme exemples).
  */
 import { Vector3 } from 'three';
@@ -40,6 +42,27 @@ export const PRESETS = Object.freeze({
     station: 'lab-prism',
     prism: { state: 'idle', glow: 0.3 },
     galaxy: { opacity: 0.85, brightness: 1, field: 0 },
+  },
+  'prisme-reflexion': {
+    title: 'Prisme de lumière · réflexion (scintillement, léger tourbillon)',
+    station: 'lab-prism',
+    prism: { state: 'thinking' },
+    galaxy: { opacity: 0.85 },
+  },
+  'prisme-reponse': {
+    title: 'Prisme de lumière · réponse (lumière chaude qui monte de l’intérieur)',
+    station: 'lab-prism',
+    prism: { state: 'answer', glow: 0.3 },
+    galaxy: { opacity: 0.85 },
+  },
+  'prisme-alerte': {
+    title: 'Prisme de lumière · alerte (teinte rouge, frémissement)',
+    station: 'lab-prism',
+    prism: { state: 'alert' },
+    galaxy: { opacity: 0.85 },
+    setup(world) {
+      world.prism.alertGlow = 0.6;
+    },
   },
   galaxie: {
     title: 'Galaxie entière',

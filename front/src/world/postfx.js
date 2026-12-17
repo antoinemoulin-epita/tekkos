@@ -1,21 +1,23 @@
 /**
- * Post-traitement par niveau de qualité (postprocessing 6.39, API-VERIFIEES §2.5).
+ * Post-traitement par niveau de qualité (postprocessing 6.39) : sobre, l'image reste nette.
  *
- * - ultra et haute : tampons HalfFloat, puis
+ * - ultra et haute : tampons HalfFloat (les particules additives s'accumulent sans écrêtage), puis
  *   1. RenderPass (scène) ;
  *   2. sonde (LambdaPass) qui relève renderer.info juste après la scène : appels de dessin hors post-traitement ;
- *   3. aberration chromatique légère puis bloom (une seule convolution par passe : l'aberration) ;
- *   4. vignette, bruit, tone mapping AgX en fin de chaîne HDR ;
- *   5. SMAA sur l'image finale (convolution : passe à part ; HIGH en ultra, MEDIUM en haute).
- *   Le renderer reste en NoToneMapping : c'est ToneMappingEffect qui fait le travail.
- * - basse : aucun post-traitement ; rendu direct, tone mapping AgX sur le renderer.
+ *   3. une seule EffectPass : aberration chromatique (nulle au repos), bloom léger et seuillé (seules les
+ *      accumulations les plus vives, top-K, cœur du prisme, en reçoivent un halo), grain du brouillage
+ *      (éteint au repos), tone mapping en fin de chaîne.
+ *   Ni vignette, ni grain, ni aberration visibles au repos, ni SMAA (qui adoucirait les grains d'un pixel).
+ *   Tone mapping linéaire (aucune courbe) : le fond reste exactement #05060A, les teintes des grains restent
+ *   justes ; seules les accumulations au-delà de 1 saturent vers le blanc (la silhouette « dessinée par la
+ *   lumière »). Le renderer reste en NoToneMapping : c'est ToneMappingEffect qui fait le travail.
+ * - basse : aucun post-traitement ; rendu direct, sans tone mapping non plus (mêmes couleurs).
  *
- * Brouillage de la panne (M9) : setGlitch(0 à 1) renforce l'aberration chromatique (dont la direction
- * tourne lentement, sans à-coup) et ajoute un grain visible même sur le fond noir (second bruit, non
- * prémultiplié, éteint au repos). Aucun flash : rien ne clignote. Sans effet en basse (pas de composer) ;
- * la valeur est gardée et réappliquée si le niveau remonte.
+ * Brouillage de la panne (M9 seulement) : setGlitch(0 à 1) fait apparaître l'aberration chromatique (dont la
+ * direction tourne lentement, sans à-coup) et un grain visible même sur le fond noir. Aucun flash : rien ne
+ * clignote. Sans effet en basse (pas de composer) ; la valeur est gardée et réappliquée si le niveau remonte.
  */
-import { AgXToneMapping, HalfFloatType, NoToneMapping, Vector2 } from 'three';
+import { HalfFloatType, NoToneMapping, Vector2 } from 'three';
 import {
   BlendFunction,
   BloomEffect,
@@ -25,29 +27,32 @@ import {
   LambdaPass,
   NoiseEffect,
   RenderPass,
-  SMAAEffect,
-  SMAAPreset,
   ToneMappingEffect,
   ToneMappingMode,
-  VignetteEffect,
 } from 'postprocessing';
 
-/** Aberration chromatique au repos (décalage UV). */
-const ABERRATION = Object.freeze({ x: 0.0006, y: 0.0003 });
 /**
- * Brouillage maximal : aberration multipliée, opacité du grain ajouté. Le grain est mêlé avant le tone
- * mapping (valeurs linéaires) : sur le fond presque noir, l'encodage sRGB le relève fortement, d'où une
- * opacité faible.
+ * Brouillage maximal : longueur du décalage de l'aberration (UV) et opacité du grain. Le grain est mêlé
+ * avant le tone mapping (valeurs linéaires) : sur le fond presque noir, l'encodage sRGB le relève fortement,
+ * d'où une opacité faible.
  */
-const GLITCH = Object.freeze({ aberration: 14, grain: 0.03 });
+const GLITCH = Object.freeze({ aberration: 0.006, grain: 0.016 });
 /** Rotation de la direction de l'aberration pendant le brouillage (radians par seconde). */
 const GLITCH_SPIN = 1.7;
+/** Direction de départ de l'aberration. */
+const GLITCH_ANGLE = Math.atan2(0.0003, 0.0006);
+
+/** Tone mapping de fin de chaîne : linéaire (une courbe filmique écrasait le fond et ternissait les teintes). */
+const TONE_MAPPING = ToneMappingMode.LINEAR;
 
 /** Réglages par niveau. Les valeurs se règlent dans fx-lab (?debug). */
 const SETTINGS = Object.freeze({
-  ultra: { bloomLevels: 8, bloomIntensity: 1.1, smaa: SMAAPreset.HIGH, aberration: true },
-  haute: { bloomLevels: 6, bloomIntensity: 0.95, smaa: SMAAPreset.MEDIUM, aberration: true },
+  ultra: { bloomLevels: 6, bloomIntensity: 0.24 },
+  haute: { bloomLevels: 5, bloomIntensity: 0.22 },
 });
+
+/** Bloom seuillé : seules les luminances au-dessus de 0,9 (linéaire) diffusent, sur un rayon court. */
+const BLOOM = Object.freeze({ threshold: 0.9, smoothing: 0.2, radius: 0.5 });
 
 export class PostFX {
   /**
@@ -67,7 +72,7 @@ export class PostFX {
     this.composer = null;
     this.effects = /** @type {Record<string, any>} */ ({});
     this._glitch = 0;
-    this._glitchAngle = Math.atan2(ABERRATION.y, ABERRATION.x);
+    this._glitchAngle = GLITCH_ANGLE;
     this._build();
   }
 
@@ -80,7 +85,7 @@ export class PostFX {
   }
 
   /**
-   * Brouillage de la panne (M9) : aberration chromatique et grain renforcés.
+   * Brouillage de la panne (M9) : aberration chromatique et grain.
    * @param {number} amount 0 à 1
    */
   setGlitch(amount) {
@@ -137,7 +142,7 @@ export class PostFX {
   _build() {
     const settings = SETTINGS[this.level];
     if (!settings) {
-      this.renderer.toneMapping = AgXToneMapping;
+      this.renderer.toneMapping = NoToneMapping;
       // EffectComposer coupe autoClear ; sans lui, le rendu direct doit effacer l'image lui-même.
       this.renderer.autoClear = true;
       return;
@@ -155,35 +160,28 @@ export class PostFX {
       }),
     );
 
-    const bloom = new BloomEffect({
-      mipmapBlur: true,
-      luminanceThreshold: 0.7,
-      luminanceSmoothing: 0.2,
-      intensity: settings.bloomIntensity,
-      radius: 0.7,
-      levels: settings.bloomLevels,
-    });
+    // Aberration (convolution : une seule par passe) nulle au repos, montée par le brouillage de M9.
     const aberration = new ChromaticAberrationEffect({
-      offset: new Vector2(ABERRATION.x, ABERRATION.y),
+      offset: new Vector2(0, 0),
       radialModulation: true,
       modulationOffset: 0.3,
     });
-    composer.addPass(new EffectPass(this.camera, aberration, bloom));
-
-    const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.55 });
-    const noise = new NoiseEffect({ premultiply: true });
-    noise.blendMode.opacity.value = 0.35;
+    const bloom = new BloomEffect({
+      mipmapBlur: true,
+      luminanceThreshold: BLOOM.threshold,
+      luminanceSmoothing: BLOOM.smoothing,
+      intensity: settings.bloomIntensity,
+      radius: BLOOM.radius,
+      levels: settings.bloomLevels,
+    });
     // Grain du brouillage : non prémultiplié (visible sur le noir), éteint au repos.
     const glitchNoise = new NoiseEffect({ blendFunction: BlendFunction.SCREEN, premultiply: false });
     glitchNoise.blendMode.opacity.value = 0;
-    const toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
-    composer.addPass(new EffectPass(this.camera, vignette, noise, glitchNoise, toneMapping));
-
-    const smaa = new SMAAEffect({ preset: settings.smaa });
-    composer.addPass(new EffectPass(this.camera, smaa));
+    const toneMapping = new ToneMappingEffect({ mode: TONE_MAPPING });
+    composer.addPass(new EffectPass(this.camera, aberration, bloom, glitchNoise, toneMapping));
 
     this.composer = composer;
-    this.effects = { bloom, aberration, vignette, noise, glitchNoise, toneMapping, smaa };
+    this.effects = { aberration, bloom, glitchNoise, toneMapping };
     this._applyGlitch();
   }
 
@@ -191,9 +189,8 @@ export class PostFX {
     const { aberration, glitchNoise } = this.effects;
     if (!aberration) return;
     const g = this._glitch;
-    const base = Math.hypot(ABERRATION.x, ABERRATION.y);
-    const angle = g > 0 ? this._glitchAngle : Math.atan2(ABERRATION.y, ABERRATION.x);
-    const length = base * (1 + GLITCH.aberration * g);
+    const length = GLITCH.aberration * g;
+    const angle = g > 0 ? this._glitchAngle : GLITCH_ANGLE;
     aberration.offset.set(Math.cos(angle) * length, Math.sin(angle) * length);
     glitchNoise.blendMode.opacity.value = GLITCH.grain * g;
   }

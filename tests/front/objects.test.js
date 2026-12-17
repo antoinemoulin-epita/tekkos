@@ -1,7 +1,10 @@
 // Objets 3D testés par leur logique, sans WebGL : création, API publique, dispose() des ressources.
 import { describe, expect, it, vi } from 'vitest';
-import { Galaxy } from '../../front/src/objects/Galaxy.js';
-import { Prism } from '../../front/src/objects/Prism.js';
+import { PerspectiveCamera } from 'three';
+import { DUST_COUNT, Galaxy } from '../../front/src/objects/Galaxy.js';
+import { PARTICLE_COUNT, Prism } from '../../front/src/objects/Prism.js';
+import { PRISM_SHAPE, ROLE, samplePrism, shardPartition } from '../../front/src/objects/prism-sampling.js';
+import { mulberry32 } from '../../front/src/world/rng.js';
 import demo from '../../front/src/lab/fixtures/demo-galaxy.json';
 
 describe('Galaxy', () => {
@@ -10,14 +13,39 @@ describe('Galaxy', () => {
     galaxy.setData(demo);
     const geometry = galaxy.object3d.geometry;
     expect(galaxy.object3d.isPoints).toBe(true);
-    for (const name of ['position', 'aType', 'aSeed', 'aSize', 'aDist', 'aHit']) {
+    for (const name of ['position', 'aType', 'aKind', 'aDoc', 'aSeed', 'aSize', 'aNormal', 'aDist', 'aHit']) {
       expect(geometry.getAttribute(name)).toBeDefined();
     }
     expect(galaxy.count).toBe(demo.stars.length);
     expect(galaxy.documents).toHaveLength(20);
-    // étoiles + ancres de document + poussière (haute : 1 600)
-    expect(geometry.getAttribute('position').count).toBe(demo.stars.length + 20 + 1600);
+    // étoiles + ancres de document + nébuleuses + poussière (haute : 11 000)
+    const kinds = Array.from(geometry.getAttribute('aKind').array);
+    const count = (kind) => kinds.filter((k) => k === kind).length;
+    expect(count(0)).toBe(demo.stars.length);
+    expect(count(1)).toBe(20);
+    expect(count(3)).toBe(DUST_COUNT.haute);
+    expect(count(2)).toBeGreaterThan(5000);
+    expect(geometry.getAttribute('position').count).toBe(kinds.length);
     expect(geometry.getAttribute('aDist').array[0]).toBe(1);
+  });
+
+  it('ne colore que les étoiles réelles : nébuleuses et poussière sont du décor neutre', () => {
+    const galaxy = new Galaxy({ quality: 'haute' });
+    galaxy.setData(demo);
+    const geometry = galaxy.object3d.geometry;
+    const kind = geometry.getAttribute('aKind').array;
+    const doc = geometry.getAttribute('aDoc').array;
+    // Une étoile colorée par passage, jamais plus : les étoiles sont en tête du tampon, dans l'ordre du layout.
+    for (let i = 0; i < galaxy.count; i++) expect(kind[i]).toBe(0);
+    for (let i = galaxy.count; i < kind.length; i++) expect(kind[i]).not.toBe(0);
+    // Chaque étoile et chaque grain de nébuleuse connaît son document ; la poussière n'en a pas.
+    const firstStar = demo.stars.find((s) => galaxy.layout.index.get(s.chunk_id) === 0);
+    const rank = galaxy.documents.findIndex((d) => d.id === firstStar.document_id);
+    expect(doc[0]).toBe(rank);
+    expect(doc[kind.length - 1]).toBe(-1);
+    // Le nombre de grains de décor ne change pas le nombre d'étoiles annoncé.
+    galaxy.setQuality('ultra');
+    expect(galaxy.count).toBe(demo.stars.length);
   });
 
   it('affiche des constellations vides sans planter', () => {
@@ -92,7 +120,7 @@ describe('Galaxy', () => {
   });
 });
 
-describe('Prism', () => {
+describe('Prism de lumière', () => {
   it('expose glow, pulse() et setState()', () => {
     const prism = new Prism({ quality: 'haute' });
     expect(prism.state).toBe('idle');
@@ -102,45 +130,139 @@ describe('Prism', () => {
     expect(prism.state).toBe('thinking');
     prism.glow = 3;
     expect(prism.glow).toBe(1.5);
+    const before = prism.material.uniforms.uGlow.value;
     prism.pulse();
     prism.update(0.016, 1);
-    expect(prism.core.visible).toBe(true);
+    expect(prism.material.uniforms.uGlow.value).toBeGreaterThan(before);
   });
 
-  it('utilise la transmission en ultra et haute, pas en basse', () => {
-    const ultra = new Prism({ quality: 'ultra' });
-    expect(ultra.glass.material.transmission).toBe(1);
-    expect(ultra.glass.material.dispersion).toBeGreaterThan(0);
+  it('est un seul Points de 20 000 à 40 000 grains en haute, moins en basse, plus en ultra', () => {
     const haute = new Prism({ quality: 'haute' });
-    expect(haute.glass.material.transmission).toBe(1);
-    expect(haute.glass.material.dispersion).toBe(0);
-    const basse = new Prism({ quality: 'basse' });
-    expect(basse.glass.material.transmission).toBe(0);
-    expect(basse.glass.material.transparent).toBe(true);
+    expect(haute.points.isPoints).toBe(true);
+    expect(haute.count).toBe(PARTICLE_COUNT.haute);
+    expect(PARTICLE_COUNT.haute).toBeGreaterThanOrEqual(20000);
+    expect(PARTICLE_COUNT.haute).toBeLessThanOrEqual(40000);
+    expect(PARTICLE_COUNT.basse).toBeLessThan(PARTICLE_COUNT.haute);
+    expect(PARTICLE_COUNT.ultra).toBeGreaterThan(PARTICLE_COUNT.haute);
+    for (const name of ['aNormal', 'aRole', 'aSeed', 'aShard', 'aCut']) {
+      expect(haute.geometry.getAttribute(name).count).toBe(haute.count);
+    }
+    // Plus de verre, plus de transmission : un seul objet dessiné.
+    let meshes = 0;
+    haute.object3d.traverse((o) => {
+      if (/** @type {any} */ (o).isMesh) meshes++;
+    });
+    expect(meshes).toBe(0);
   });
 
-  it('change de matériau au changement de niveau en libérant l’ancien', () => {
+  it('change de géométrie au changement de niveau en libérant l’ancienne', () => {
     const prism = new Prism({ quality: 'haute' });
-    const old = prism.glass.material;
+    const old = prism.geometry;
     const spy = vi.spyOn(old, 'dispose');
     prism.setQuality('basse');
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(prism.glass.material).not.toBe(old);
+    expect(prism.count).toBe(PARTICLE_COUNT.basse);
   });
 
-  it('dispose() libère géométrie et matériaux', () => {
+  it('dispose() libère géométrie et matériau', () => {
     const prism = new Prism({ quality: 'haute' });
-    const spies = [
-      vi.spyOn(prism.geometry, 'dispose'),
-      vi.spyOn(prism.glass.material, 'dispose'),
-      vi.spyOn(prism.coreMaterial, 'dispose'),
-    ];
+    const spies = [vi.spyOn(prism.geometry, 'dispose'), vi.spyOn(prism.material, 'dispose')];
     prism.dispose();
     for (const spy of spies) expect(spy).toHaveBeenCalled();
   });
 
-  it('a une géométrie légère (moins de 2 000 triangles)', () => {
+  it('le pointeur écarte les grains avec un ressort ; rien en mouvement réduit ni en basse', () => {
+    const camera = new PerspectiveCamera(40, 16 / 9, 0.1, 100);
+    camera.position.set(0, 0, 6);
+    camera.updateMatrixWorld();
+    const prism = new Prism({ quality: 'haute', camera });
+    expect(prism.interactive).toBe(true);
+    prism.setPointer(0, 0, true);
+    for (let i = 0; i < 30; i++) {
+      prism.setPointer(Math.sin(i) * 0.05, 0, true);
+      prism.update(1 / 60, i / 60);
+    }
+    const u = prism.material.uniforms;
+    expect(u.uPointerStrength.value).toBeGreaterThan(0.2);
+    // Pointeur projeté dans le plan du prisme (face à la caméra, à la profondeur de son centre).
+    expect(u.uPointer.value.z).toBeCloseTo(0, 1);
+    // Le pointeur passe sur l'interface : le ressort ramène les grains (petit rebond permis), puis s'arrête.
+    prism.setPointer(0, 0, false);
+    let min = Infinity;
+    for (let i = 0; i < 120; i++) {
+      prism.update(1 / 60, 1 + i / 60);
+      min = Math.min(min, u.uPointerStrength.value);
+    }
+    expect(Math.abs(u.uPointerStrength.value)).toBeLessThan(0.01);
+    expect(min).toBeGreaterThan(-0.3);
+
+    const calm = new Prism({ quality: 'haute', camera, reducedMotion: true });
+    calm.setPointer(0, 0, true);
+    calm.update(1 / 60, 0);
+    expect(calm.interactive).toBe(false);
+    expect(calm.material.uniforms.uPointerStrength.value).toBe(0);
+    const low = new Prism({ quality: 'basse', camera });
+    low.setPointer(0, 0, true);
+    low.update(1 / 60, 0);
+    expect(low.material.uniforms.uPointerStrength.value).toBe(0);
+  });
+
+  it('entrée : les grains convergent en 1,4 s, tout de suite en mouvement réduit', async () => {
     const prism = new Prism({ quality: 'haute' });
-    expect(prism.geometry.getAttribute('position').count / 3).toBeLessThan(2000);
+    const done = prism.reveal();
+    expect(prism.material.uniforms.uReveal.value).toBe(0);
+    for (let t = 0; t < 1.5; t += 1 / 60) prism.update(1 / 60, t);
+    await done;
+    expect(prism.material.uniforms.uReveal.value).toBe(1);
+    const calm = new Prism({ quality: 'haute', reducedMotion: true });
+    await calm.reveal();
+    expect(calm.material.uniforms.uReveal.value).toBe(1);
+  });
+});
+
+describe('échantillonnage du prisme de lumière', () => {
+  it('tire des grains sur la surface arrondie, normales unitaires, mêmes grains à chaque fois', () => {
+    const a = samplePrism(4000, mulberry32(7));
+    const b = samplePrism(4000, mulberry32(7));
+    expect(Array.from(a.position)).toEqual(Array.from(b.position));
+    const { radius, height, round } = PRISM_SHAPE;
+    let edges = 0;
+    for (let i = 0; i < 4000; i++) {
+      const role = a.role[i];
+      const [x, y, z] = a.position.subarray(i * 3, i * 3 + 3);
+      expect(Math.abs(y)).toBeLessThanOrEqual(height / 2 + round + 1e-5);
+      expect(Math.hypot(x, z)).toBeLessThanOrEqual(radius + round + 1e-5);
+      if (role === ROLE.surface || role === ROLE.edge) {
+        const n = a.normal.subarray(i * 3, i * 3 + 3);
+        expect(Math.hypot(n[0], n[1], n[2])).toBeCloseTo(1, 5);
+      }
+      if (role === ROLE.edge) edges++;
+    }
+    // Arêtes renforcées : bien plus que leur part d'aire (quelques pour cent).
+    expect(edges / 4000).toBeGreaterThan(0.3);
+    expect(Array.from(a.role).filter((r) => r === ROLE.beam).length).toBeGreaterThan(100);
+  });
+
+  it('répartit les grains en éclats de Voronoï (12 à 24), bords des coupes marqués', () => {
+    const points = samplePrism(3000, mulberry32(3));
+    const shards = shardPartition(points.position, 18, mulberry32(4));
+    expect(new Set(Array.from(shards.shard)).size).toBe(18);
+    expect(shards.centers).toHaveLength(18 * 3);
+    expect(shards.spins).toHaveLength(18 * 4);
+    expect(shards.drifts).toHaveLength(18 * 3);
+    const cut = Array.from(shards.cut);
+    expect(cut.some((c) => c > 0.5)).toBe(true);
+    expect(cut.some((c) => c === 0)).toBe(true);
+    // Chaque grain est dans la cellule de son centre le plus proche.
+    const i = 1234;
+    const p = points.position.subarray(i * 3, i * 3 + 3);
+    const d = (s) =>
+      Math.hypot(
+        p[0] - shards.centers[s * 3],
+        p[1] - shards.centers[s * 3 + 1],
+        p[2] - shards.centers[s * 3 + 2],
+      );
+    const own = d(shards.shard[i]);
+    for (let s = 0; s < 18; s++) expect(own).toBeLessThanOrEqual(d(s) + 1e-9);
   });
 });

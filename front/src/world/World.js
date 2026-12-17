@@ -13,7 +13,13 @@
  *
  * Palier 4 : world.logoStars (points du logo de la finale, sans rendu), world.mapLabels (noms des
  * documents de la carte) ; enterMapMode() et exitMapMode() donnent la caméra à OrbitControls (page carte),
- * mapFlyTo() y centre une constellation ; prepare(['fracture']) compile le verre des éclats du prisme (M9).
+ * mapFlyTo() y centre une constellation. La panne (M9) n'a plus d'objet à part : les éclats sont les grains
+ * du prisme ; prepare(['fracture']) est accepté et ne fait rien de plus.
+ *
+ * Direction artistique (THE_PLAN §3.1) : tout est fait de particules fines et nettes, sans verre ni carte
+ * d'environnement. Le pointeur agit sur le prisme de lumière : le canvas ne reçoit pas les pointeurs (hors
+ * carte), World écoute donc la fenêtre et ignore le pointeur quand il survole l'interface (world/pointer.js).
+ * À la création, les particules convergent vers leur place (entrée de 1,4 s ; immédiate en mouvement réduit).
  *
  * Importé dynamiquement par boot/world-loader.js après le premier affichage, jamais au niveau repli.
  */
@@ -38,12 +44,11 @@ import { Assets } from './assets.js';
 import { CameraRig, stationFor } from './camera-rig.js';
 import { Loop } from './loop.js';
 import { PALETTE } from './palette.js';
+import { isInterfaceTarget } from './pointer.js';
 import { PostFX } from './postfx.js';
 import { mulberry32 } from './rng.js';
 import { defaultViewport, pointScale } from './screen.js';
 
-/** Résolution de la cible de transmission du verre (part de la taille de l'image). */
-const TRANSMISSION_SCALE = Object.freeze({ ultra: 1, haute: 0.5, basse: 1, repli: 1 });
 const FRAME_HISTORY = 120;
 /** Classe posée sur <html> en mode carte : le canvas reçoit alors les pointeurs (app.css). */
 export const MAP_CLASS = 'world-map';
@@ -133,7 +138,6 @@ export class World {
     renderer.setClearColor(new Color(PALETTE.void), 1);
     // Compteurs remis à zéro une fois par image (le composer appelle render() plusieurs fois).
     renderer.info.autoReset = false;
-    renderer.transmissionResolutionScale = TRANSMISSION_SCALE[this.quality] ?? 1;
     this.renderer = renderer;
     this.baseline = { ...renderer.info.memory };
 
@@ -149,9 +153,6 @@ export class World {
       fade: (swap) => this._fade(swap),
     });
     this.cameraRig.goTo(stationFor(this.page), { immediate: true });
-
-    this.scene.environment = await this.assets.environment();
-    if (this.disposed) return this;
 
     const ctx = this.objectContext();
     this.galaxy = this.add(new Galaxy(ctx));
@@ -169,6 +170,9 @@ export class World {
     if (this.disposed) return this;
 
     this.ready = true;
+    // Entrée : les particules convergent vers leur place (immédiat en mouvement réduit).
+    void this.prism.reveal();
+    void this.galaxy.reveal();
     this.renderFrame(0);
     if (document.visibilityState !== 'hidden') this.loop.start();
     return this;
@@ -255,7 +259,7 @@ export class World {
    * Crée les objets demandés et compile leurs shaders (à appeler au montage d'une page, avant la
    * première séquence). Les étiquettes préparent aussi leur police, le logo son masque.
    * @param {string[]} [names] noms parmi paper, probe, threads, capsule, labels, pdfPage, thresholdRing,
-   *   logoStars, mapLabels ; « fracture » compile en plus le verre des éclats du prisme (M9)
+   *   logoStars, mapLabels ; « fracture » (M9) est accepté : les éclats sont les grains du prisme, déjà prêts
    * @returns {Promise<void>}
    */
   async prepare(names = Object.keys(LAZY_OBJECTS)) {
@@ -267,7 +271,6 @@ export class World {
         /** @type {any} */ (object).prepare?.(),
       ]),
     );
-    if (names.includes('fracture')) tasks.push(this._compileHidden(this.prism.shards));
     await Promise.all(tasks);
   }
 
@@ -437,14 +440,13 @@ export class World {
   }
 
   /**
-   * Change le niveau de qualité : rapport de pixels, post-traitement, verre, nombre de points.
+   * Change le niveau de qualité : rapport de pixels, post-traitement, nombre de particules, pointeur.
    * Le niveau repli n'existe pas ici : world-loader libère alors le monde.
    * @param {string} level
    */
   setQuality(level) {
     if (level === this.quality || level === 'repli' || !this.ready) return;
     this.quality = level;
-    this.renderer.transmissionResolutionScale = TRANSMISSION_SCALE[level] ?? 1;
     for (const object of this.objects) object.setQuality?.(level);
     this.postfx.setQuality(level);
     this.resize();
@@ -585,11 +587,10 @@ export class World {
   }
 
   /**
-   * Libère tout : objets, post-traitement, environnement, écouteurs, renderer.
+   * Libère tout : objets, post-traitement, écouteurs, renderer.
    * Le canvas doit ensuite être remplacé par un neuf (world-loader s'en charge) avant un nouveau monde.
    * @returns {{baseline: object, memory: {geometries: number, textures: number}}} compteurs relevés avant
-   *   renderer.dispose() : ils doivent revenir à `baseline`, à une texture près (la cible de transmission
-   *   du verre, possédée par le renderer et libérée avec lui).
+   *   renderer.dispose() : ils doivent revenir à `baseline`.
    */
   dispose() {
     this.disposed = true;
@@ -606,8 +607,6 @@ export class World {
     this.objects = [];
     this._lazy.clear();
     this.postfx?.dispose();
-    if (this.scene) this.scene.environment = null;
-    this.assets?.resetEnvironment();
     this.assets?.dispose();
     const memory = this.renderer ? { ...this.renderer.info.memory } : { geometries: 0, textures: 0 };
     this.renderer?.dispose();
@@ -664,6 +663,27 @@ export class World {
     });
     add(this.canvas, 'webglcontextrestored', () => this._restore());
 
+    // Pointeur sur le prisme de lumière (souris et stylet ; pas le toucher, qui ne survole pas).
+    let lastTarget = /** @type {EventTarget | null} */ (null);
+    let overInterface = false;
+    add(window, 'pointermove', (event) => {
+      if (event.pointerType === 'touch') return;
+      if (event.target !== lastTarget) {
+        lastTarget = event.target;
+        overInterface = isInterfaceTarget(event.target);
+      }
+      const v = this.viewport;
+      const ndcX = ((event.clientX - v.left) / Math.max(1, v.width)) * 2 - 1;
+      const ndcY = -((event.clientY - v.top) / Math.max(1, v.height)) * 2 + 1;
+      this.prism.setPointer(ndcX, ndcY, !overInterface);
+    });
+    const leave = () => {
+      lastTarget = null;
+      this.prism.setPointer(Number.NaN, Number.NaN, false);
+    };
+    add(document.documentElement, 'pointerleave', leave);
+    add(window, 'blur', leave);
+
     this._offs.push(
       on('navigate', ({ page }) => {
         const station = stationFor(page);
@@ -684,18 +704,6 @@ export class World {
         }
       }),
     );
-  }
-
-  /**
-   * Compile un objet caché (éclats du prisme) : visible le temps de l'appel synchrone de compile().
-   * @param {import('three').Object3D} object3d
-   */
-  async _compileHidden(object3d) {
-    const visible = object3d.visible;
-    object3d.visible = true;
-    const compiling = this.renderer.compileAsync(object3d, this.camera, this.scene);
-    object3d.visible = visible;
-    await compiling;
   }
 
   /**
@@ -732,10 +740,8 @@ export class World {
     });
   }
 
-  /** Contexte restauré : three recrée ses ressources ; l'environnement PMREM et le composer sont refaits. */
-  async _restore() {
-    this.assets.resetEnvironment();
-    this.scene.environment = await this.assets.environment();
+  /** Contexte restauré : three recrée ses ressources ; le composer est refait. */
+  _restore() {
     const level = this.quality;
     this.postfx.dispose();
     this.postfx = new PostFX(this.renderer, this.scene, this.camera, level);

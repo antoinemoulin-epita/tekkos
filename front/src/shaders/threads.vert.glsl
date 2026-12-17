@@ -1,4 +1,6 @@
-// Fils de lumière (M5) : un ruban tourné vers l'écran par fil, tous dans un seul maillage.
+// Fils de lumière (M5) : un ruban tourné vers l'écran par fil, tous dans un seul maillage. Trait fin et net
+// (demi-largeur uWidth en pixels CSS, plus un pixel de marge pour le bord adouci), sur lequel des grains de
+// lumière remontent de l'étoile vers la sonde (uTime : temps de mouvement, figé en mouvement réduit).
 // La courbe (Bézier quadratique) est évaluée ici : départ uFrom (la sonde, monde), arrivée aEnd (repère de
 // la galaxie, ramené au monde par uTargetMatrix à chaque image), contrôle soulevé par aLift.
 // Le tracé d'un fil va de la sonde (aT = 0) à l'étoile (aT = 1) : visible jusqu'à uProgress[i] ;
@@ -14,6 +16,7 @@ uniform float uRetract;
 uniform float uWidth;                // demi-largeur en pixels CSS
 uniform vec2 uHalfSize;              // demi-taille de l'image en pixels CSS
 uniform float uOpacity;
+uniform float uTime;
 
 attribute float aT;
 attribute float aSide;
@@ -25,6 +28,8 @@ attribute vec3 aColor;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vSide;
+varying float vHalf;
+varying float vT;
 
 void main() {
   int i = int(aStrand + 0.5);
@@ -47,13 +52,16 @@ void main() {
   float head = exp(-pow((aT - visibleEnd) / 0.035, 2.0)) * drawn;
   float pulse = uPulse[i];
   float pulseGlow = step(0.0, pulse) * exp(-pow((aT - pulse) / 0.06, 2.0));
-  float width = uWidth * (1.0 + head * 1.4 + pulseGlow * 1.8 + uGlow[i] * 0.8);
+  float width = uWidth * (1.0 + head * 1.2 + pulseGlow * 1.4 + uGlow[i] * 0.6);
+  float margin = width + 1.0;
 
-  c0.xy += normal * aSide * width / uHalfSize * c0.w;
+  c0.xy += normal * aSide * margin / uHalfSize * c0.w;
   gl_Position = c0;
 
   float visible = step(aT, visibleEnd + 0.002) * drawn;
   vAlpha = visible * uOpacity * (0.55 + 0.45 * smoothstep(0.0, 0.2, aT));
-  vColor = aColor * (0.7 + head * 2.2 + pulseGlow * 2.6 + uGlow[i] * 1.2);
-  vSide = aSide;
+  vColor = aColor * (0.75 + head * 2.4 + pulseGlow * 2.6 + uGlow[i] * 1.2);
+  vSide = aSide * margin;
+  vHalf = width;
+  vT = aT + float(i) * 0.37;
 }

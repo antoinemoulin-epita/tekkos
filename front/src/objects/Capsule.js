@@ -2,22 +2,79 @@
  * Capsule du prompt (M5, THE_PLAN §6) : les fils convergent en une capsule de lumière qui file vers le
  * prisme et s'y fond (absorb). Elle porte « les seuls passages pertinents » envoyés au modèle.
  *
- * Un maillage léger (CapsuleGeometry, lueur de bord), un appel de dessin, invisible quand inactive.
+ * Une gélule de particules fines (un seul Points, un appel de dessin), invisible quand inactive : ses grains
+ * vus de profil s'éclairent, comme le prisme et la sonde.
  * L'objet n'appelle pas le prisme : la séquence enchaîne capsule.absorb() puis prism.setState('answer').
  *
  * Trajet : setPath(from, to, {arc}) pose l'arc, puis `travel` (0 à 1, animable par GSAP) place la capsule
  * sur la courbe et l'oriente dans le sens du vol ; moveTo() fait les deux d'un coup.
  */
-import { AdditiveBlending, CapsuleGeometry, Color, Mesh, ShaderMaterial, Vector3 } from 'three';
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  Points,
+  ShaderMaterial,
+  Vector3,
+} from 'three';
 import vertexShader from '../shaders/capsule.vert.glsl';
-import fragmentShader from '../shaders/capsule.frag.glsl';
+import fragmentShader from '../shaders/particle.frag.glsl';
 import { PALETTE } from '../world/palette.js';
+import { mulberry32 } from '../world/rng.js';
 import { easeInCubic, easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
 const RADIUS = 0.075;
 const LENGTH = 0.2;
-/** Segments par niveau : la capsule reste minuscule à l'écran. */
-const DETAIL = Object.freeze({ ultra: [8, 16], haute: [6, 12], basse: [4, 8] });
+/** Grains par niveau : la capsule reste petite à l'écran. */
+export const CAPSULE_COUNT = Object.freeze({ ultra: 1400, haute: 900, basse: 420 });
+/** Diamètre de base d'un grain (pixels CSS). */
+const GRAIN_PX = 1.3;
+const CAPSULE_SEED = 0xca95;
+
+/**
+ * Grains sur la surface d'une gélule d'axe y (cylindre de longueur `length` et deux demi-sphères), au prorata
+ * des aires, avec leur normale.
+ * @param {number} count
+ * @param {() => number} rng
+ * @returns {{position: Float32Array, normal: Float32Array, seed: Float32Array}}
+ */
+export function sampleCapsule(count, rng, radius = RADIUS, length = LENGTH) {
+  const position = new Float32Array(count * 3);
+  const normal = new Float32Array(count * 3);
+  const seed = new Float32Array(count);
+  const side = 2 * Math.PI * radius * length;
+  const caps = 4 * Math.PI * radius * radius;
+  for (let i = 0; i < count; i++) {
+    let nx;
+    let ny;
+    let nz;
+    let y;
+    if (rng() * (side + caps) < side) {
+      const a = rng() * Math.PI * 2;
+      nx = Math.cos(a);
+      ny = 0;
+      nz = Math.sin(a);
+      y = (rng() - 0.5) * length;
+    } else {
+      // Sphère uniforme, chaque moitié décalée vers son bout.
+      ny = rng() * 2 - 1;
+      const a = rng() * Math.PI * 2;
+      const ring = Math.sqrt(Math.max(0, 1 - ny * ny));
+      nx = Math.cos(a) * ring;
+      nz = Math.sin(a) * ring;
+      y = Math.sign(ny || 1) * (length / 2);
+    }
+    position[i * 3] = nx * radius;
+    position[i * 3 + 1] = y + ny * radius;
+    position[i * 3 + 2] = nz * radius;
+    normal[i * 3] = nx;
+    normal[i * 3 + 1] = ny;
+    normal[i * 3 + 2] = nz;
+    seed[i] = rng();
+  }
+  return { position, normal, seed };
+}
 
 const _p = new Vector3();
 const _q = new Vector3();
@@ -26,7 +83,7 @@ const _up = new Vector3(0, 1, 0);
 
 export class Capsule {
   /**
-   * @param {{quality: string, reducedMotion?: boolean}} ctx
+   * @param {{quality: string, reducedMotion?: boolean, viewport?: import('../world/screen.js').Viewport}} ctx
    */
   constructor(ctx) {
     this.quality = ctx.quality;
@@ -48,12 +105,14 @@ export class Capsule {
         uColor: { value: new Color(PALETTE.answer) },
         uGlow: { value: 0.6 },
         uOpacity: { value: 0 },
+        uSize: { value: GRAIN_PX },
+        uPixelRatio: { value: ctx.viewport?.pixelRatio ?? 1 },
       },
       blending: AdditiveBlending,
       transparent: true,
       depthWrite: false,
     });
-    this.object3d = new Mesh(this._geometry(this.quality), this.material);
+    this.object3d = new Points(this._geometry(this.quality), this.material);
     this.object3d.name = 'Capsule';
     this.object3d.visible = false;
     this.object3d.renderOrder = 4;
@@ -186,6 +245,11 @@ export class Capsule {
 
   // --- Cycle de vie ---
 
+  /** @param {import('../world/screen.js').Viewport} viewport */
+  setViewport(viewport) {
+    this.material.uniforms.uPixelRatio.value = viewport.pixelRatio;
+  }
+
   /**
    * @param {number} dt
    * @param {number} t
@@ -254,8 +318,12 @@ export class Capsule {
   }
 
   _geometry(level) {
-    const [cap, radial] = DETAIL[level] ?? DETAIL.haute;
-    return new CapsuleGeometry(RADIUS, LENGTH, cap, radial, 1);
+    const grains = sampleCapsule(CAPSULE_COUNT[level] ?? CAPSULE_COUNT.haute, mulberry32(CAPSULE_SEED));
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(grains.position, 3));
+    geometry.setAttribute('aNormal', new BufferAttribute(grains.normal, 3));
+    geometry.setAttribute('aSeed', new BufferAttribute(grains.seed, 1));
+    return geometry;
   }
 
   _activate() {

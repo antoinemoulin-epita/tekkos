@@ -1,7 +1,8 @@
 /**
  * Fils de lumière (M5, THE_PLAN §6) : de la sonde vers les K étoiles du top, tracés un à un, puis qui
  * refluent vers la sonde où se forme la capsule. Pendant la réponse, une citation survolée fait pulser
- * son fil (pulse(n)).
+ * son fil (pulse(n)). Traits fins et nets (un à deux pixels), parcourus de grains de lumière qui remontent
+ * de l'étoile vers la sonde (immobiles en mouvement réduit).
  *
  * Un seul maillage pour tous les fils (rubans tournés vers l'écran, courbe évaluée dans le vertex shader) :
  * un appel de dessin, géométrie allouée une fois pour 16 fils au plus. Les extrémités suivent la sonde
@@ -30,8 +31,8 @@ import { toPositionArray } from './PaperSheet.js';
 export const MAX_STRANDS = 16;
 /** Segments par fil : moins en basse (« fils simplifiés »). */
 const SEGMENTS = Object.freeze({ ultra: 64, haute: 48, basse: 20 });
-/** Demi-largeur des fils en pixels CSS. */
-const HALF_WIDTH = Object.freeze({ ultra: 1.7, haute: 1.6, basse: 1.4 });
+/** Demi-largeur des fils en pixels CSS (trait net : un pixel de marge s'y ajoute pour le bord). */
+const HALF_WIDTH = Object.freeze({ ultra: 0.6, haute: 0.65, basse: 0.75 });
 const PULSE_DURATION = 0.6;
 /** Écart minimal entre deux impulsions d'un même fil : ≤ 3 par seconde. */
 const PULSE_GAP = 0.34;
@@ -84,6 +85,7 @@ export class Threads {
         uWidth: { value: HALF_WIDTH[this.quality] ?? HALF_WIDTH.haute },
         uHalfSize: { value: new Vector2(this.viewport.width / 2, this.viewport.height / 2) },
         uOpacity: { value: 0 },
+        uTime: { value: 0 },
       },
       blending: AdditiveBlending,
       transparent: true,
@@ -240,9 +242,11 @@ export class Threads {
 
   /**
    * @param {number} dt
+   * @param {number} [t] temps de mouvement (figé en mouvement réduit)
    */
-  update(dt) {
+  update(dt, t = 0) {
     if (!this._active) return;
+    this.material.uniforms.uTime.value = t;
     this._opacity.step(dt);
     this._retract.step(dt);
     if (this._draw.step(dt)) {

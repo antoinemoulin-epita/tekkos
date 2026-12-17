@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONSTELLATION_RADIUS,
+  constellationRadius,
   documentCenter,
   dustField,
   layoutConstellations,
+  nebulaPoints,
   SHELL_FLATTEN,
   SHELL_RADIUS,
   typeCode,
@@ -65,6 +68,44 @@ describe('disposition des constellations', () => {
       const [x, y, z] = documentCenter(rank);
       expect(Math.hypot(x, y / SHELL_FLATTEN, z)).toBeCloseTo(SHELL_RADIUS, 5);
     }
+  });
+
+  it('pose les étoiles d’un document sur sa coquille aplatie, dans l’ordre du texte d’un pôle à l’autre', () => {
+    const layout = layoutConstellations(galaxy([60]));
+    const doc = layout.documents[0];
+    const { u, v, axis, flat, radius } = doc.shape;
+    expect(radius).toBeCloseTo(constellationRadius(60), 9);
+    expect(radius).toBeLessThanOrEqual(CONSTELLATION_RADIUS.max);
+    const heights = [];
+    for (let i = 0; i < layout.count; i++) {
+      const d = [0, 1, 2].map((k) => layout.positions[i * 3 + k] - doc.center[k]);
+      const dot = (w) => d[0] * w[0] + d[1] * w[1] + d[2] * w[2];
+      // Rayon dans le repère de la coquille (hauteur ramenée par l'aplatissement) : R à 10 % près.
+      const r = Math.hypot(dot(u), dot(axis) / flat, dot(v));
+      expect(r / radius).toBeGreaterThan(0.88);
+      expect(r / radius).toBeLessThan(1.12);
+      heights.push(dot(axis));
+    }
+    // Premier passage près d'un pôle, dernier près de l'autre.
+    expect(heights[0]).toBeGreaterThan(0);
+    expect(heights.at(-1)).toBeLessThan(0);
+  });
+
+  it('tire la nébuleuse d’un document de façon reproductible, normales unitaires sur la coquille', () => {
+    const doc = layoutConstellations(galaxy([30])).documents[0];
+    const a = nebulaPoints(doc.center, doc.shape, doc.id, 400);
+    const b = nebulaPoints(doc.center, doc.shape, doc.id, 400);
+    expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
+    expect(a.positions).toHaveLength(1200);
+    let shell = 0;
+    for (let i = 0; i < 400; i++) {
+      const n = Math.hypot(a.normals[i * 3], a.normals[i * 3 + 1], a.normals[i * 3 + 2]);
+      if (n > 0) {
+        shell++;
+        expect(n).toBeCloseTo(1, 5);
+      }
+    }
+    expect(shell / 400).toBeGreaterThan(0.7);
   });
 
   it('ignore les étoiles d’un document inconnu', () => {

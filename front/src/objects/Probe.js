@@ -1,7 +1,7 @@
 /**
- * Sonde de la question (M5, THE_PLAN §6) : les lettres de la question se condensent en un nuage de
- * particules, qui file vers la galaxie, pulse en attendant `retrieval`, vire au bleu froid quand rien
- * n'est trouvé (M7) et s'éteint.
+ * Sonde de la question (M5, THE_PLAN §6) : les lettres de la question se condensent en une petite orbe de
+ * particules fines (coquille dont la silhouette est dessinée par la lumière, cœur dense), qui file vers la
+ * galaxie, pulse en attendant `retrieval`, vire au bleu froid quand rien n'est trouvé (M7) et s'éteint.
  *
  * Un seul Points (un appel de dessin), invisible et sans coût quand la sonde est inactive.
  * `center` est un Vector3 public : les fils (Threads) et l'anneau du seuil (ThresholdRing) peuvent le
@@ -17,13 +17,17 @@ import {
   Vector3,
 } from 'three';
 import vertexShader from '../shaders/probe.vert.glsl';
-import fragmentShader from '../shaders/glow-points.frag.glsl';
+import fragmentShader from '../shaders/particle.frag.glsl';
 import { PALETTE } from '../world/palette.js';
 import { defaultViewport, screenToWorld } from '../world/screen.js';
 import { easeInOutCubic, easeOutCubic, linear, Ramp } from './ramp.js';
 
 /** Particules par niveau. */
-export const PROBE_COUNT = Object.freeze({ ultra: 1100, haute: 700, basse: 260 });
+export const PROBE_COUNT = Object.freeze({ ultra: 2400, haute: 1500, basse: 520 });
+/** Diamètre de base d'un grain (pixels CSS). */
+const GRAIN_PX = 1.35;
+/** Part des grains posés sur la coquille (le reste forme le cœur). */
+const SHELL_SHARE = 0.72;
 /** Rayon de la sonde condensée (unités du monde). */
 export const PROBE_RADIUS = 0.2;
 /** Respiration de l'attente : 1,2 Hz, sous la limite de 3 flashs par seconde (WCAG 2.3.1). */
@@ -66,8 +70,7 @@ export class Probe {
         uSpin: { value: 1 },
         uPulse: { value: 0 },
         uTime: { value: 0 },
-        uScale: { value: this.viewport.pointScale },
-        uSize: { value: 0.022 },
+        uSize: { value: GRAIN_PX },
         uPixelRatio: { value: this.viewport.pixelRatio },
         uOpacity: { value: 0 },
         uWarm: { value: new Color(PALETTE.answer) },
@@ -253,7 +256,6 @@ export class Probe {
   /** @param {import('../world/screen.js').Viewport} viewport */
   setViewport(viewport) {
     this.viewport = viewport;
-    this.material.uniforms.uScale.value = viewport.pointScale;
     this.material.uniforms.uPixelRatio.value = viewport.pixelRatio;
   }
 
@@ -339,16 +341,19 @@ export class Probe {
     const position = new Float32Array(count * 3);
     const start = new Float32Array(count * 3);
     const offset = new Float32Array(count * 3);
+    const shell = new Float32Array(count);
     const seed = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      // Direction uniforme, rayon concentré vers le centre (cœur dense, halo épars).
+      // Direction uniforme ; coquille fine (rayon 1) ou cœur concentré vers le centre.
       const y = this.rng() * 2 - 1;
       const theta = this.rng() * Math.PI * 2;
       const ring = Math.sqrt(1 - y * y);
-      const r = this.rng() ** 2.2;
+      const onShell = this.rng() < SHELL_SHARE;
+      const r = onShell ? 1 + (this.rng() - 0.5) * 0.06 : 0.45 * this.rng() ** 1.8;
       offset[i * 3] = Math.cos(theta) * ring * r;
-      offset[i * 3 + 1] = y * r * 0.8;
+      offset[i * 3 + 1] = y * r;
       offset[i * 3 + 2] = Math.sin(theta) * ring * r;
+      shell[i] = onShell ? 1 : 0;
       seed[i] = this.rng();
     }
     const geometry = new BufferGeometry();
@@ -356,6 +361,7 @@ export class Probe {
     geometry.setAttribute('position', new BufferAttribute(position, 3));
     geometry.setAttribute('aStart', new BufferAttribute(start, 3));
     geometry.setAttribute('aOffset', new BufferAttribute(offset, 3));
+    geometry.setAttribute('aShell', new BufferAttribute(shell, 1));
     geometry.setAttribute('aSeed', new BufferAttribute(seed, 1));
     return geometry;
   }

@@ -1,17 +1,19 @@
 # ASSETS : modèles 3D, images, sons, vidéo
 
-Principe : **peu d'assets, très soignés**. Tout ce qui peut être procédural l'est : galaxie, sonde, onde, fils, capsule, feuille de papier. Les assets ne servent que là où un modèle fait vraiment mieux que le code.
+Principe : **peu d'assets, très soignés**. Tout ce qui peut être procédural l'est : prisme, galaxie, sonde, onde, fils, capsule, feuille de papier. Les assets ne servent que là où un modèle fait vraiment mieux que le code.
+
+**Décembre 2026 : prisme de lumière en particules.** Le prisme n'est plus un objet en verre : c'est un nuage de grains tiré sur la surface d'un prisme aux arêtes arrondies (`front/src/objects/prism-sampling.js`, THE_PLAN §3.1), et sa panne (M9) écarte ces grains par éclats calculés en code (cellules de Voronoï). Le GLB du prisme (A1), celui du prisme fracturé (A2) et l'HDRI de ses reflets (A6) ne sont donc **plus nécessaires** ; leurs fiches sont gardées ci-dessous pour mémoire, et ne sont pas à produire. Le prompt de la vidéo héro (A7) doit partir d'un prisme de particules (instances ou système de particules dans Blender) plutôt que d'un prisme de verre.
 
 ## 1. Liste et budgets
 
 | Id | Fichier final | Usage | Budget | Palier |
 |---|---|---|---|---|
-| A1 | `front/public/models/prism.glb` | prisme : M1, M5, M9, toutes les pages | ≤ 5 000 triangles, ≤ 150 Ko | 1 (prisme procédural avant) |
-| A2 | `front/public/models/prism-shards.glb` | prisme fracturé, M9 | 30 à 50 éclats `shard_01`…, ≤ 20 000 triangles, ≤ 600 Ko | 4 |
+| A1 | ~~`front/public/models/prism.glb`~~ | abandonné : prisme de lumière en particules (procédural) | | |
+| A2 | ~~`front/public/models/prism-shards.glb`~~ | abandonné : éclats de grains calculés en code (M9) | | |
 | A3 | `front/public/models/logo.glb` | logo 3D : fin de M1, finale de M10 | un seul mesh, ≤ 15 000 triangles, ≤ 300 Ko | 3 |
 | A4 | procédural | feuille de papier (`PlaneGeometry` 20 × 28 segments), M4 | | 2 |
 | A5 | `front/public/models/rings.glb` | anneaux d'astrolabe autour de la carte (option) | ≤ 8 000 triangles | 4, option |
-| A6 | `front/public/hdri/studio-1k.hdr` | reflets et réfraction du prisme | ≤ 1,5 Mo ; repli `RoomEnvironment` (0 octet) | 1 |
+| A6 | ~~`front/public/hdri/studio-1k.hdr`~~ | abandonné : plus de verre, donc plus de reflets ni de carte d'environnement | | |
 | A7 | `front/public/video/hero.mp4` et `hero.webm` | page d'accueil en niveau repli, ouverture de la démo | 1080p, 8 à 12 s en boucle, ≤ 6 Mo chacun | 4 |
 | A8 | `front/public/audio/tekkos-sprite.webm`, `.mp3`, `.json` | sons | ≤ 1,5 Mo au total | 3 |
 | A9 | `front/public/img/repli-*.webp` | une image par chapitre de M2 en niveau repli | ≤ 150 Ko chacune | 3 |
@@ -66,7 +68,7 @@ Contrôles après optimisation : nombre de triangles, taille du fichier, noms de
 
 À utiliser dans une session Claude Code avec l'agent `asset-pipeline`, ou avec le skill `/asset <id>`.
 
-### A1 : prisme
+### A1 : prisme (abandonné, gardé pour mémoire)
 ```text
 Avant toute action, enregistre le fichier courant sous assets/blender/prism.blend.
 Crée un prisme triangulaire droit en verre : hauteur 1,0 m, base en triangle équilatéral de 0,62 m de côté,
@@ -79,7 +81,7 @@ Exporte en GLB dans assets/export/prism.glb selon docs/ASSETS.md §3 (sélection
 sans caméra ni lumière, sans compression). Donne le nombre de triangles final.
 ```
 
-### A2 : prisme fracturé
+### A2 : prisme fracturé (abandonné, gardé pour mémoire)
 ```text
 Enregistre d'abord sous assets/blender/prism-shards.blend (copie du prisme).
 Duplique « Prism » en « PrismShards ». Fracture-le en 40 éclats environ (extension Cell Fracture de Blender 4.2+,
@@ -100,7 +102,7 @@ Ce mesh sert à tirer des points sur sa surface : surfaces propres, pas de géom
 Exporte en GLB dans assets/export/logo.glb.
 ```
 
-### A6 : HDRI
+### A6 : HDRI (abandonnée, gardée pour mémoire)
 ```text
 Cherche sur Poly Haven (outil search_assets) une HDRI de studio sombre, lumière douce et quelques sources ponctuelles
 qui donneront de beaux reflets dans un prisme de verre. Licence CC0 obligatoire. Propose-moi 3 choix avec leur nom
