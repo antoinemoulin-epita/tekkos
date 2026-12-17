@@ -28,11 +28,11 @@ Ordre d'exécution confirmé (THE_PLAN §12) : 02, 03a, 03b (H1 à H5) ; 04 ; 03
 | P0-12 | Droits sur chaque action : suite de tests Alice contre Bruno | 0 | H9 | P0-06, P0-07 | fait (droits.spec.js et droits-documents.spec.js verts) | 1 h | 03c |
 | P0-13 | Crédits, offres, achat simulé, historique, factures PDF et XML | 0 | H12 | C-02, C-09 | en cours (pages, formulaire d'achat et factures prêts ; attendent les fonctions de C-02) | 1,5 h | 03d |
 | P0-14 | Administration : utilisateurs, documents, statistiques, coûts IA, journaux | 0 | H12 | R-B-06, R-B-07, C-04, C-09 | en cours (utilisateurs et documents fonctionnels ; statistiques IA, coûts et journaux attendent C-04) | 2 h | 03d |
-| P0-15 | Pages d'erreur 403, 404, 419, 429, 500 et messages humains | 0 | H5 puis H15 | P0-03 | en cours | 0,5 h | 03a, 03e |
-| P0-16 | Responsive et accessibilité | 0 | H15 | P0-14 | à faire | 1 h | 03e |
-| P0-17 | Passe sécurité complète | 0 | H15 | toutes les P0 | en cours (relecture du socle faite, constats A corrigés : docs/qa/2026-12-17-securite-socle.md ; reste la CSP en build avec le monde 3D) | 1 h | 03e, 08 |
-| P0-18 | Notice d'installation (testée sur machine neuve) et guide utilisateur | 0 | H15 | P0-01, P0-02, P0-14 | à faire | 1,5 h | 03e |
-| P0-19 | Tests de bout en bout du parcours complet | 0 | H15 | P0-14 | à faire | 1,5 h | 03e |
+| P0-15 | Pages d'erreur 403, 404, 419, 429, 500 et messages humains | 0 | H5 puis H15 | P0-03 | fait (403, 404, 419, 429, 500 et messages humains ; 404 et 403 d'Apache servies par l'application) | 0,5 h | 03a, 03e |
+| P0-16 | Responsive et accessibilité | 0 | H15 | P0-14 | fait (audit à 360, 390, 820, 1440 px : axe sans violation, aucun défilement horizontal ; docs/qa/2026-12-17-audit-socle.md) | 1 h | 03e |
+| P0-17 | Passe sécurité complète | 0 | H15 | toutes les P0 | fait en local (deux relectures, constats A corrigés, CSP stricte vérifiée sur le site construit) ; à revérifier sur la prod après la migration | 1 h | 03e, 08 |
+| P0-18 | Notice d'installation (testée sur machine neuve) et guide utilisateur | 0 | H15 | P0-01, P0-02, P0-14 | en cours (notice testée dans un conteneur Debian 13 vierge, guide utilisateur fait ; reste le test réel sur une machine neuve) | 1,5 h | 03e |
+| P0-19 | Tests de bout en bout du parcours complet | 0 | H15 | P0-14 | fait (149 tests e2e en 4,2 min, parcours complet compris ; 3 tests attendent B et C) | 1,5 h | 03e |
 
 ## Palier 1 : fondations du monde
 
@@ -93,8 +93,8 @@ Aucun jalon du prof : travail hors cours, sans bloquer une preuve de jalon.
 | P4-M9-01 | Prisme fracturé (asset A2), séquence `m09-panne`, interrupteur admin (via C-05) | 4 | hors jalon | P1-07, C-05 | en cours (`m09-panne`, bandeau et pastille ui/incident.js, ui/ai-status.js prêts ; éclats procéduraux en attendant A2 ; bloqué par C-05 pour la panne réelle) | 6 h | 07 |
 | P4-M10-01 | Page carte, OrbitControls, filtres, liste accessible | 4 | hors jalon | P1-08, P2-M6-03 | en cours (ui/map.js et sequences/map-page.js : orbite, filtres client, Centrer, clic sur une étoile ; 60 i/s à 20 000 étoiles en haute ; étoiles réelles en attente de R-B-01) | 5 h | 07 |
 | P4-M10-02 | Finale : logo 3D (asset A3), MeshSurfaceSampler | 4 | hors jalon | P4-M10-01 | fait (`m10-finale` : migration 2,4 s, tenue 2 s, retour 2 s, rejouable ; logo tiré du mot TEKKOS en attendant A3) | 4 h | 07 |
-| P4-VID-01 | Vidéo héro rendue dans Blender (asset A7) | 4 | hors jalon | P1-07 | à faire | 5 h | 07 |
-| P4-SEM-01 | Carte du sens (si R-B-09 livré) | 4 | hors jalon | R-B-09, P4-M10-01 | à faire | 6 h | 07 |
+| P4-VID-01 | Vidéo héro rendue dans Blender (asset A7) | 4 | hors jalon | P1-07 | à faire (vidéo héro rendue dans Blender : hors de ce qui peut être fait sans Blender ouvert) | 5 h | 07 |
+| P4-SEM-01 | Carte du sens (si R-B-09 livré) | 4 | hors jalon | R-B-09, P4-M10-01 | bloqué (R-B-09) | 6 h | 07 |
 
 ## Tâches ajoutées par le cadrage
 
