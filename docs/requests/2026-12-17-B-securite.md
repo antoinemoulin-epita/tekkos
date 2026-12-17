@@ -10,6 +10,7 @@
 ## Besoin
 1. `extract_docx()` (`src/extract.php`) : avant `getFromName('word/document.xml')`, lire `$zip->statName('word/document.xml')['size']` et refuser au-delà d'environ 20 Mo avec `RuntimeException('docx_illisible')`.
 2. Jetons API : une fonction `revoke_all_api_tokens(int $userId): int` (nombre de jetons supprimés), que A appellera après une réinitialisation ou un changement de mot de passe. Elle peut faire partie de R-B-06.
+3. Mémoire : un TXT de 10 Mo de texte brut épuise `memory_limit` (256 Mo) dans `embed()` (`src/embed.php`) après environ 42 s ; erreur 500 et fichier orphelin dans `storage/`. Un TXT de 4 Mo passe. Pistes : traiter et insérer les passages par lots (par exemple 96 à la fois, embeddings puis INSERT, sans garder tous les vecteurs en mémoire), et le plafond de texte de R-B-05 point 8 (`document_trop_long`).
 
 ## Pourquoi
 - Relecture sécurité du 17/12 (`docs/qa/2026-12-17-securite-socle.md`, constats S7 et S4).
@@ -25,4 +26,4 @@
 - Après `revoke_all_api_tokens($id)`, l'API répond 401 avec les anciens jetons de cet utilisateur.
 
 ## Message court à envoyer
-Anna, la relecture sécurité a trouvé deux points chez toi : un DOCX « bombe zip » fait tomber PHP (vérifier la taille de word/document.xml avec statName avant de le lire, sinon docx_illisible), et il faudrait `revoke_all_api_tokens($userId)` pour que j'invalide les jetons API après une réinitialisation de mot de passe. Détail : docs/requests/2026-12-17-B-securite.md (R-B-15).
+Anna, la relecture sécurité et le test d'installation ont trouvé trois points chez toi : un DOCX « bombe zip » fait tomber PHP (vérifier la taille de word/document.xml avec statName avant de le lire, sinon docx_illisible), et il faudrait `revoke_all_api_tokens($userId)` pour que j'invalide les jetons API après une réinitialisation de mot de passe, et un TXT de 10 Mo fait tomber PHP par manque de mémoire dans embed() (traiter les passages par lots). Détail : docs/requests/2026-12-17-B-securite.md (R-B-15).

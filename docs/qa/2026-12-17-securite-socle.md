@@ -21,3 +21,18 @@ Aucun constat critique.
 Vérifié sans problème : requêtes préparées partout, échappement de tout affichage, `json_script` avec les drapeaux HEX, CSRF sur tous les POST (419), droits filtrés par l'utilisateur de la session, sessions (strict_mode, HttpOnly, SameSite, régénération), jetons d'e-mail (aléa, sha256, usage unique, expiration en SQL), redirections locales seulement, en-têtes et CSP identiques au plan, aucune erreur technique affichée, `fx-lab.php` en 404 hors local, aucun secret dans l'historique.
 
 Non vérifié à cette date : la production (APP_ENV réel, HSTS en ligne), le flux SSE, `file.php` et `invoice.php` (pas encore écrits).
+
+## Deuxième relecture (17/12/2026, commits c4c807c à 527b264)
+
+Code relu : points d'entrée du palier 2 et 4 (`upload.php`, `chat_stream.php`, `source.php`, `file.php`, `galaxy.php`, `galaxy_data.php`, `fx-lab.php`, `admin/status.php`), leurs fonctions de `src/web/`, tout le JS de `front/src/ui/` et `front/src/bridge/`, PDF.js, le build. Aucun constat critique, élevé ou moyen.
+
+| Id | Gravité | Constat | Traitement |
+|---|---|---|---|
+| S12 | faible | Le worker de PDF.js, fichier statique, était servi sans CSP (un worker n'hérite pas de celle de la page). | A : CSP minimale sur `/build/assets/*.js` dans les deux vhosts ; PDF.js vérifié sans erreur. |
+| S13 | faible | Aucune borne sur les requêtes longues simultanées d'un utilisateur (questions, dépôts). | A : deux places par utilisateur et par action (`concurrency_slot()`), 429 au-delà. |
+| S14 | faible | La voix du prisme pouvait choisir une voix en ligne et envoyer le texte à un service tiers. | A : voix du système seulement, sinon pas de bouton. |
+| S15 | info | `file_url` commençant par `//` accepté comme lien local. | A : chemin local strict. |
+| S16 | info | Champs de C relayés tels quels dans le flux SSE. | A : liste blanche des champs du contrat. |
+| S17 | info | Fichier original gardé dans le cache du navigateur. | A : `Cache-Control: private, no-store`. |
+
+En plus : `ServerTokens Prod` (version d'Apache masquée). Trouvé pendant le test d'installation : un TXT de 10 Mo épuise la mémoire PHP dans `src/embed.php` (B), demande R-B-15 point 3.

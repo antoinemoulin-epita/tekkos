@@ -150,6 +150,7 @@ Et la colonne `chunk_count` dans chaque ligne de `list_documents()` (même requ�
 **R-B-15 Sécurité de l'extraction et des jetons** (priorité moyenne, H12)
 1. `extract_docx()` refuse un `word/document.xml` de plus de 20 Mo décompressé (`docx_illisible`), contrôlé par `ZipArchive::statName()` avant la lecture.
 2. `function revoke_all_api_tokens(int $userId): int` : supprime tous les jetons de l'utilisateur ; A l'appelle après une réinitialisation ou un changement de mot de passe.
+3. `ingest_document()` et `embed()` traitent les passages par lots (embeddings puis insertion), sans garder tous les vecteurs en mémoire : un TXT de 10 Mo épuise aujourd'hui `memory_limit`.
 
 ---
 
