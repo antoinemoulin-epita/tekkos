@@ -244,21 +244,21 @@ tekkos/
 
 | Outil | Rôle | Pourquoi | Écarté |
 |---|---|---|---|
-| Vite | build, rechargement à chaud, manifest | indispensable dès qu'on a three, des shaders et des modules | pas de build : impossible avec les shaders et le découpage du code |
-| Tailwind CSS 4 (plugin Vite) | utilitaires CSS | rapide, cohérent avec Basecoat | |
-| Basecoat | composants façon shadcn en HTML/CSS (+ petit JS) | beaux composants sans React | React : double routage avec PHP, hors sujet |
-| htmx 2 | navigation `hx-boost`, formulaires progressifs | garde le canvas vivant entre les pages sans SPA | SPA : complexité inutile |
-| Three.js (WebGL2) | monde 3D | référence, écosystème | renderer WebGPU : compatibilité et postprocessing |
-| postprocessing (pmndrs) | bloom, aberration chromatique, bruit, vignette, SMAA | qualité et performances | EffectComposer de three : moins efficace |
-| troika-three-text | texte net en 3D (SDF) | lisible à toute distance | |
+| Vite 8 | build, rechargement à chaud, manifest | indispensable dès qu'on a three, des shaders et des modules | pas de build : impossible avec les shaders et le découpage du code |
+| Tailwind CSS 4.3 (plugin Vite) | utilitaires CSS | rapide, cohérent avec Basecoat | |
+| Basecoat 1.4 | composants façon shadcn en HTML/CSS (+ petit JS), thème recalé sur la palette (`html.dark`) | beaux composants sans React | React : double routage avec PHP, hors sujet |
+| htmx 2.0.11 (épinglé `^2.0.11` ; htmx 4 est sur le tag `next`) | navigation `hx-boost`, formulaires progressifs | garde le canvas vivant entre les pages sans SPA | SPA : complexité inutile |
+| Three.js 0.187 (épinglé `~0.187.0` : pair de postprocessing) | monde 3D | référence, écosystème | renderer WebGPU : compatibilité et postprocessing |
+| postprocessing 6.39 (pmndrs) | bloom, aberration chromatique, bruit, vignette, SMAA | qualité et performances | EffectComposer de three : moins efficace |
+| troika-three-text | texte net en 3D (SDF), en `configureTextBuilder({ useWorker: false })` avec une police `.woff` auto-hébergée | lisible à toute distance ; le worker de troika est bloqué par la CSP stricte | |
 | GSAP 3 (plugins gratuits inclus) | timelines, ScrollTrigger, SplitText, Flip, MorphSVG, CustomEase, DrawSVG | timelines imbriquées et étiquetées, pilotables depuis la boucle de rendu | Motion : SplitText payant (Motion+), moins adapté aux timelines imbriquées |
 | Lenis | défilement lissé | synchronisé avec ScrollTrigger sur le ticker de GSAP | |
-| pdfjs-dist | page source rendue en texture (M6) | chargé seulement quand on ouvre une source | |
+| pdfjs-dist 6 | page source rendue en texture (M6), `useWasm: false`, worker servi par notre domaine | chargé seulement quand on ouvre une source | |
 | Howler | sons | sprites, sourdine, compatibilité | |
 | vite-plugin-glsl | import des shaders avec `#include` | shaders lisibles | |
-| @gltf-transform/cli | compression des GLB (meshopt, WebP) | assets légers | |
+| @gltf-transform/cli | optimisation des GLB : quantification (`KHR_mesh_quantization`) et textures WebP, sans meshopt ni draco | assets légers sans WebAssembly (la CSP stricte ne l'autorise pas) | meshopt, draco : exigent `'wasm-unsafe-eval'` |
 | lil-gui, stats-gl | réglages et mesures (dev seulement) | | |
-| PHPMailer | envoi des e-mails (SMTP) | Mailpit en local, serveur de prod ensuite | `mail()` seul : impossible à tester en local proprement |
+| PHPMailer (ajouté au prompt 03c, dépendance Composer partagée signalée) | envoi des e-mails (SMTP) | Mailpit en local, serveur de prod ensuite | `mail()` seul : impossible à tester en local proprement |
 | Playwright, @axe-core/playwright, Vitest, ESLint, Prettier, Pint | tests et qualité | | |
 
 **Décision : pas d'Alpine.js.** Avec Basecoat et htmx il servirait très peu, et sa version standard exige `unsafe-eval` dans la CSP. Si un composant le justifie plus tard, utiliser sa version CSP (`@alpinejs/csp`).
@@ -284,8 +284,10 @@ tekkos/
 ### 4.5 Front : cycle de vie
 
 - **Point d'entrée** `main.js` : styles, bus, configuration htmx, contrôleurs de page, détection du niveau de qualité. Si le niveau n'est pas « repli », le monde est importé dynamiquement après le premier affichage (`requestIdleCallback`, ou `setTimeout` en repli), puis émet `tekkos:world-ready`.
-- **Navigation** : `<body hx-boost="true" hx-target="#page" hx-select="#page" hx-swap="outerHTML">`. Le canvas `#world` est hors de `#page` : htmx ne le remplace jamais. `bridge/pages.js` écoute `htmx:afterSettle` (et `htmx:historyRestore`), lit `data-page` sur `#page`, démonte le contrôleur précédent (son `gsap.context()` est `revert()`), monte le suivant, appelle `ScrollTrigger.refresh()`, place le focus sur le `h1` de la nouvelle page et émet `tekkos:navigate`.
-- **Configuration htmx** (balise meta `htmx-config`) : `allowEval: false`, `includeIndicatorStyles: false`, `selfRequestsOnly: true`. Le jeton CSRF est ajouté à chaque requête dans `htmx:configRequest`.
+- **Mise en page** : `<canvas id="world">` est **hors** de `<div id="app" hx-history-elt>`, qui contient `<div id="page" data-page data-csrf>`. L'en-tête, les messages flash et le pied de page sont **dans** `#page` (sinon ils restent figés après une connexion). Sans `hx-history-elt`, htmx capture et restaure `body` à l'historique et remplacerait le canvas vivant par une copie vide.
+- **Navigation** : `<body hx-boost="true" hx-target="#page" hx-select="#page" hx-swap="outerHTML">`. `bridge/pages.js` écoute `htmx:afterSettle` et `htmx:historyRestore` (les deux sont émis pour une restauration : le montage est **idempotent**, il compare l'élément `#page` courant au dernier monté). Il lit `data-page` sur `#page`, démonte le contrôleur précédent (son `gsap.context()` est `revert()`), monte le suivant, appelle `ScrollTrigger.refresh()`, place le focus sur le `h1` de la nouvelle page et émet `tekkos:navigate`. Après une restauration, `basecoat.initAll({ force: true })`.
+- **Configuration htmx** (balise meta `htmx-config`) : `allowEval: false`, `includeIndicatorStyles: false`, `selfRequestsOnly: true`, `historyRestoreAsHxRequest: false`, et un `responseHandling` qui **échange** les pages d'erreur 403, 404, 419, 422, 429 et 500 (par défaut htmx n'échange pas les 4xx et 5xx : la page humaine ne s'afficherait pas). Le jeton CSRF est ajouté à chaque requête dans `htmx:configRequest`. Les pages sensibles (documents, chat, crédits, jetons) portent `hx-history="false"` : le cache d'historique de htmx (`sessionStorage`) ne doit pas garder de données privées.
+- **Basecoat et CSP** : pas de `onclick` en ligne ; les dialogues s'ouvrent par des écouteurs délégués (`data-dialog-open="id"`) dans `ui/`.
 - **Niveaux de qualité** (`boot/quality.js`) :
   1. `?quality=ultra|haute|basse|repli` dans l'URL, sinon le choix mémorisé (menu « Effets » du pied de page) ;
   2. pas de WebGL2, ou rendu logiciel (SwiftShader, llvmpipe) : **repli** ;
@@ -309,7 +311,9 @@ tekkos/
   `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests`.
   GSAP modifie les styles par le CSSOM, ce que la CSP autorise. En local avec le serveur Vite, la CSP est assouplie (origines de Vite, `'unsafe-inline'` pour les styles injectés). **Avant chaque fusion, tester le site construit (`npm run build`, sans `VITE_DEV_SERVER`) avec la CSP stricte.**
 - **Texte non fiable** : le texte des passages (venu des documents déposés) et celui de la réponse du modèle sont toujours insérés avec `textContent` ou des nœuds construits, jamais `innerHTML`. Les marqueurs `[n]` deviennent des boutons construits en DOM.
-- **PDF.js** : `isEvalSupported: false`, worker servi depuis notre domaine.
+- **PDF.js 6** : l'option `isEvalSupported` n'existe plus dans cette version (le worker n'évalue plus de code). Les contrôles sont : `useWasm: false` (pas de WebAssembly, donc pas de `'wasm-unsafe-eval'`) et worker servi par notre domaine (`?url` de Vite, `worker-src 'self'`).
+- **Pas de WebAssembly** : la CSP ne contient pas `'wasm-unsafe-eval'`. Donc pas de meshopt ni de draco ; les GLB sont quantifiés (`KHR_mesh_quantization`) avec des textures WebP.
+- **troika** : `configureTextBuilder({ useWorker: false })` avant le premier `Text` (son worker réévalue du code, la CSP le bloque), police auto-hébergée `.woff` (le `.woff2` n'est pas géré), aucun téléchargement de polices de secours (`connect-src 'self'`) : les caractères absents de la police s'affichent par un repli HTML. `blob:` dans `worker-src` ne sert plus à troika ni à PDF.js.
 - **Fichiers** : `file.php` sert le fichier après contrôle du propriétaire, avec le type MIME de la base (pas l'extension), `X-Content-Type-Options: nosniff`, `Cache-Control: private`.
 - **Requêtes coûteuses** : le chat passe par POST avec CSRF (pas d'EventSource en GET, qui permettrait de déclencher des appels payants depuis un lien).
 
@@ -328,7 +332,7 @@ tekkos/
 | JS du monde (gzip) | ≤ 600 Ko, PDF.js chargé à la demande |
 | Modèles 3D | ≤ 3 Mo cumulés |
 | Premier affichage | LCP ≤ 2,5 s ; la 3D ne retarde jamais l'HTML |
-| Shaders | compilés avant la première séquence (`renderer.compile`) pour éviter les saccades |
+| Shaders | compilés avant la première séquence (`renderer.compileAsync(scene, camera)`) pour éviter les saccades |
 
 ---
 
@@ -516,7 +520,7 @@ Les estimations sont pour Antoine avec Claude Code (relecture et tests compris).
 
 | Id | Tâche | Dépend de | Agent |
 |---|---|---|---|
-| P1-01 | Dépendances 3D et animation, alias Vite, plugin GLSL, `import.meta.env.BASE_URL` pour les URL d'assets | P0-03 | three-engineer |
+| P1-01 | Dépendances 3D et animation, alias Vite, plugin GLSL, assets importés avec `?url` et `server.origin` de Vite (`BASE_URL` seul ne marche qu'au build : en dev, le HTML vient d'Apache sur :8080 et les assets de Vite sur :5173) | P0-03 | three-engineer |
 | P1-02 | Bus `bridge/events.js` : noms, `emit`, `on`, `once(name, {timeout})`, types JSDoc, tests | | motion-director |
 | P1-03 | `boot/quality.js` : détection, gouverneur, préférence, menu « Effets », tests | | three-engineer |
 | P1-04 | `World.js` : renderer, scène, caméra, boucle unique sur `gsap.ticker`, redimensionnement, pause quand l'onglet est caché, perte et restauration de contexte, `dispose` ; `camera-rig.js` (stations par page) | P1-01 | three-engineer |
@@ -588,7 +592,7 @@ Les estimations sont pour Antoine avec Claude Code (relecture et tests compris).
   - `docs-writer` : notice, guide, explications de soutenance.
   Jamais deux agents en parallèle sur les mêmes fichiers. Les « agent teams » expérimentales ne sont pas nécessaires ici.
 - **Boucle de vérification** à chaque tâche : lint, tests, `php -l`, captures Playwright (390, 820, 1440 px), console propre, CSP stricte en build, mesure au niveau haute pour le monde.
-- **Git** : une branche par prompt (`a/<palier>-<sujet>`), commits petits, PR vers `main`, relecture croisée par une coéquipière avant fusion (règle du prof : la personne qui relit doit pouvoir expliquer le code en soutenance). `/relecture` sert quand Antoine relit le travail d'une autre.
+- **Git** : pour l'instant, **une seule branche `front`** pour tout le travail de A (pas de branche par prompt, pas de PR). Commits petits et fréquents ; la branche `anna-documents` (partie B) y a été fusionnée. La PR vers `main` et la relecture croisée par une coéquipière (règle du prof : la personne qui relit doit pouvoir expliquer le code en soutenance) se feront à chaque jalon. `/relecture` sert quand Antoine relit le travail d'une autre.
 - **Bloqué par B ou C** : `/demande`, puis repli. Ne jamais attendre sans rien faire.
 
 ---
@@ -614,7 +618,7 @@ Une tâche est terminée quand :
 | Type | Outil | Quoi | Quand |
 |---|---|---|---|
 | Unitaires JS | Vitest | bus, qualité, parseur SSE, parseur de citations, disposition, formats français, rng | à chaque commit |
-| Unitaires PHP | PHPUnit (dépendance de dev, accord de l'équipe) ou petit lanceur | csrf, `e()`, `json_script()`, validation, jetons | à chaque commit |
+| Unitaires PHP | petit lanceur sans dépendance (`tests/web/run.php`), pas de PHPUnit | csrf, `e()`, `json_script()`, validation, jetons | à chaque commit |
 | Bout en bout | Playwright | parcours complets, Mailpit pour les e-mails, droits Alice contre Bruno | avant chaque PR |
 | Accessibilité | @axe-core/playwright | pages principales | avant chaque PR |
 | Visuel | Playwright + fx-lab (`freeze`) | une image par temps fort de chaque séquence | sur la machine d'Antoine (GPU), pas en CI |

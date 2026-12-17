@@ -55,14 +55,14 @@ Ce kit contient tout ce que Claude Code doit savoir pour construire la partie A 
    - approuve les 3 serveurs MCP de `.mcp.json` ;
    - `/mcp` : context7, playwright et chrome-devtools connectés ;
    - `/status` : les sources de réglages incluent les réglages du projet et les réglages locaux ;
-   - `/agents` : les 7 agents apparaissent ; tape `/` : les 8 skills apparaissent.
+   - les 7 agents apparaissent dans la liste des agents disponibles (la commande `/agents` n'existe plus) ; tape `/` : les 8 skills apparaissent.
 7. Optionnel :
    - Blender MCP pour toi seulement : `claude mcp add blender uvx mcp-for-blender` (voir `docs/ASSETS.md` §2) ;
    - plugins officiels : `/plugin`, onglet Discover, marketplace officielle d'Anthropic (un plugin de revue de code ou de design front peut servir). Vérifie le nom exact dans `/plugin`. Les marketplaces tierces ne sont pas vérifiées par Anthropic : lis les outils qu'un plugin s'autorise avant de l'installer.
 8. Versionne la partie commune et ouvre une PR :
    ```bash
    git add CLAUDE.md .claude/settings.json .claude/ownership.json .claude/hooks .claude/rules \
-           .claude/agents .claude/skills .mcp.json .worktreeinclude pint.json docs .gitignore
+           .claude/agents .claude/skills .mcp.json .worktreeinclude pint.json docs assets .gitignore
    git commit -m "chore(kit): configuration Claude Code, plan et contrats de la partie A"
    git push -u origin a/claude-kit
    ```

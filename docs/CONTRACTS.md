@@ -28,17 +28,18 @@ Ce fichier est partagé. Toute modification d'une interface se fait ici d'abord,
 
 | Fonction | Retour | Erreurs | Utilisée par A dans |
 |---|---|---|---|
-| `ingest_document(int $userId, string $path, string $filename, string $mime, string $title, string $description = ''): int` | id du document créé | `RuntimeException` : `document_vide`, `format_non_supporte`, `docx_illisible`, `embed_failed_<code http>` ; `PDOException` | `public/upload.php`, `public/documents.php` |
+| `ingest_document(int $userId, string $path, string $filename, string $mime, string $title, string $description = ''): int` | id du document créé | `RuntimeException` : `document_vide`, `format_non_supporte`, `docx_illisible`, `embed_failed_<code http>` (dont `embed_failed_0` : erreur réseau ou délai de 30 s) ; `Exception` de smalot/pdfparser (PDF chiffré ou corrompu, message technique en anglais : ne jamais l'afficher) ; `PDOException` | `public/upload.php`, `public/documents.php` |
 | `list_documents(int $userId): array` | lignes `id, title, description, filename, mime_type, created_at`, plus récentes d'abord | | `documents.php`, `galaxy_data.php`, `dashboard.php` |
 | `update_document(int $userId, int $docId, string $title, string $description): bool` | `true` si une ligne a changé (renvoie `false` si les valeurs sont identiques : voir R-B-05) | `PDOException` si titre > 255 | `documents.php` |
 | `delete_document(int $userId, int $docId): bool` | `false` si le document n'est pas à lui | | `documents.php` |
 | `detect_mime(string $path, string $originalName): string` | type MIME | | en attendant `handle_upload()` |
-| `search_question(int $userId, string $question, ?int $k = null): array` | lignes `chunk_id, document_id, titre_document, position, texte, distance` triées par distance | | C (et le repli de P0-07 chez A) |
+| `search_question(int $userId, string $question, ?int $k = null): array` | lignes `chunk_id, document_id, titre_document, position, texte, distance` triées par distance | `RuntimeException` `embed_failed_*` (embedding de la question) | C (et le repli de P0-07 chez A) |
 | `search(int $userId, array $queryVector, ?int $k = null): array` | mêmes colonnes | | C |
 | `create_api_token(int $userId): string` | jeton en clair, à afficher une seule fois | | `tokens.php` |
+| `embed(array $texts, string $inputType = 'search_document'): array` | liste de vecteurs (1 024 flottants chacun), 96 textes par appel au plus | `RuntimeException` `embed_failed_*` | C (`field` de C-01 : une seule mise en vecteur de la question, puis `search($userId, $vecteur, 500)`) |
 | constante `MIME_DOCX` | | | `upload.php` |
 
-Remarques : `search()` renvoie des clés en français (`titre_document`, `texte`) ; C les convertit au format de C-01 (charge utile de `on_retrieval`). `position` commence à 1.
+Remarques : `search()` renvoie des clés en français (`titre_document`, `texte`) ; C les convertit au format de C-01 (charge utile de `on_retrieval`). `position` commence à 1. `search()` ne renvoie pas `mime_type` : voir C-01. Autres fonctions publiques de B hors contrat (A n'en déclare aucune de même nom) : `chunk_text()`, `extract_docx()`, `extract_text()`, `bearer_token()`, `api_user()`, `json_out()` (dans `public/api.php`), `env()`, `db()`.
 
 ### 2.2 Demandées à B [PROPOSÉ]
 
@@ -107,8 +108,12 @@ ALTER TABLE users
   ADD COLUMN pending_email VARCHAR(255) NULL AFTER email,
   ADD COLUMN failed_logins INT NOT NULL DEFAULT 0,
   ADD COLUMN locked_until DATETIME NULL,
-  ADD COLUMN last_login_at DATETIME NULL;
+  ADD COLUMN last_login_at DATETIME NULL,
+  ADD COLUMN password_changed_at DATETIME NULL,
+  ADD UNIQUE INDEX idx_users_verify_token (verify_token),
+  ADD UNIQUE INDEX idx_users_reset_token (reset_token);
 ```
+`password_changed_at` sert à invalider les sessions ouvertes après une réinitialisation ou un changement de mot de passe : A garde en session l'heure de connexion et la compare à cette colonne. Les index uniques servent à retrouver un compte par le haché d'un jeton (colonnes de 64 caractères, plusieurs `NULL` autorisés).
 Rappel : `verify_token` et `reset_token` stockent le **haché sha256** du jeton (64 caractères), jamais le jeton envoyé par e-mail. Bonus 2FA plus tard : `totp_secret VARBINARY(64) NULL`.
 
 **R-B-09 Carte du sens** (optionnel, palier 4)
@@ -118,6 +123,21 @@ function get_chunk_coords(int $userId): array   // [['chunk_id', 'x', 'y', 'z'],
 ```
 
 **R-B-10 Mode de test** (optionnel) : `EMBED_PROVIDER=fake` qui renvoie des vecteurs déterministes (haché du texte), pour tester sans quota.
+
+**R-B-11 `mime_type` dans la recherche et tri stable** (priorité moyenne, palier 2)
+1. `search()` et `search_question()` ajoutent la clé `mime_type` (jointure sur `documents`) à chaque ligne. C en a besoin pour `top[].mime_type` (C-01), A pour l'icône de la source.
+2. `list_documents()` : tri secondaire `id DESC` (deux dépôts dans la même seconde ont aujourd'hui un ordre instable).
+3. Confirmer la signature de `embed()` (section 2.1) : C l'appelle pour `field`.
+
+**R-B-12 Colonnes de comptes et connexion à la base** (priorité haute, H9 ; complète R-B-08)
+1. `users.password_changed_at DATETIME NULL` et index uniques sur `verify_token` et `reset_token` (SQL dans R-B-08).
+2. `db()` : lire `DB_PORT` (3306 par défaut) et fixer le fuseau de la session MariaDB (`SET time_zone = '+01:00'` ou le fuseau de PHP), pour que `created_at` et les dates comparées par A soient dans le même fuseau.
+3. `db()` : accepter `DB_NAME` absent (valeur par défaut `projetweb`, nom créé par `sql/schema.sql`).
+
+**R-B-13 Erreurs d'extraction en codes courts** (priorité moyenne, H9)
+1. Une `Exception` de smalot/pdfparser (PDF chiffré, corrompu) devient `RuntimeException('pdf_illisible')`. Nouveau code, traduit par A.
+2. `ingest_document()` : en cas d'échec, ne rien laisser à moitié écrit (c'est déjà le cas pour la base) et documenter que l'appelant supprime le fichier stocké.
+3. `api_user()` refuse aussi les comptes non validés (`is_verified = 1`), comme le fait le web.
 
 ---
 
@@ -156,6 +176,8 @@ function chat_answer(int $userId, string $question, array $hooks = []): array
   'field' => [[812, 0.4312], [815, 0.4790], ...],   // optionnel : 500 plus proches, pour colorer la galaxie
 ]
 ```
+`mime_type` : `search()` de B ne le renvoie pas. C le complète en le demandant à B (ajout d'une colonne `mime_type` dans le retour de `search()` ou de `search_question()`, demande R-B-11) ; tant que ce n'est pas fait, A le déduit de `list_documents()` à partir de `document_id`.
+
 Pour `field` sans second appel de modèle : embarquer la question une seule fois, puis `search($userId, $vecteur, 500)` ; le top est le début de cette liste.
 
 **Résultat final** :
@@ -198,7 +220,7 @@ function get_invoice_file(int $userId, int $purchaseId, string $format): ?array 
 function log_action(?int $userId, string $action, array $context = []): void
 ```
 Nommée `log_action` et non `log` : `log()` existe déjà en PHP (logarithme), la redéclarer provoque une erreur fatale.
-Actions écrites par A : `login`, `login_failed`, `logout`, `register`, `email_verified`, `password_reset_request`, `password_reset`, `password_change`, `email_change`, `profile_update`, `document_upload`, `document_update`, `document_delete`, `api_token_create`, `api_token_revoke`, `purchase`, `admin_user_disable`, `admin_user_enable`, `admin_user_delete`, `admin_document_delete`, `chaos_on`, `chaos_off`. Colonne `action` : 50 caractères au plus. L'adresse IP est lue par C (`$_SERVER['REMOTE_ADDR']`).
+Actions écrites par A : `login`, `login_failed`, `logout`, `register`, `email_verified`, `password_reset_request`, `password_reset`, `password_change`, `email_change`, `profile_update`, `document_upload`, `document_update`, `document_delete`, `api_token_create`, `api_token_revoke`, `purchase`, `admin_user_disable`, `admin_user_enable`, `admin_user_delete`, `admin_document_delete`, `chaos_on`, `chaos_off`. Colonne `action` : 50 caractères au plus. L'adresse IP est lue par C (`$_SERVER['REMOTE_ADDR']`). `logs.ip` est `NOT NULL` dans le schéma de B et `REMOTE_ADDR` n'existe pas en ligne de commande : en CLI, C écrit la valeur `cli` (ou `0.0.0.0` si la colonne reste de type adresse). Voir la demande `docs/requests/2026-12-17-C-journal-cli-et-contexte.md`.
 
 ### C-04 Administration
 ```php
@@ -221,6 +243,24 @@ function list_ai_requests(int $userId, int $limit = 20, int $offset = 0): array
 
 ### C-07 Mode de test (optionnel)
 `LLM_PROVIDER=fake` : réponse fixe qui cite `[1]` et `[2]`, sans appel réseau.
+
+### C-08 Journal : exécution en ligne de commande et contexte (priorité haute, H1 à H5)
+- `logs.ip` est `NOT NULL` dans le schéma de B et `$_SERVER['REMOTE_ADDR']` n'existe pas en CLI : `log_action()` lève une exception dans `bin/create-user.php`. Attendu : en CLI, écrire `cli` (colonne `VARCHAR(45)`) ou `NULL` si la colonne devient nullable ; ne jamais lever d'exception pour un échec de journal (le journal ne doit pas casser l'action).
+- `log_action()` prend `$context` (tableau) : il faut une colonne `logs.context JSON NULL` (à convenir avec B qui possède le schéma).
+
+### C-09 Colonnes de crédits, d'abonnement et de factures (priorité haute, H9 à H12)
+À convenir entre B (schéma) et C. Ce que les pages de A affichent :
+- quota gratuit restant (`free_left` de `get_credit_status()`) et abonnement (`plan`, `until`) : colonnes ou table dédiée ;
+- `ai_requests` : `provider`, `status`, `latency_ms`, `best_distance` (page de coûts de l'administration) ;
+- `purchases` : offre, statut, adresse de facturation, montants HT et TTC, devise, numéro de facture ;
+- conservation légale des factures : aujourd'hui `purchases` part en `ON DELETE CASCADE` avec le compte. Décider entre conserver les achats (clé `SET NULL` et copie de l'e-mail) ou interdire la suppression d'un compte qui a des achats.
+
+### C-10 Limitation des tentatives par adresse IP (priorité basse, H5)
+```php
+/** Nombre d'entrées du journal pour cette action et cette adresse depuis $seconds secondes. */
+function count_recent_logs(string $action, string $ip, int $seconds): int
+```
+Sert à A pour limiter les tentatives de connexion par adresse IP (`login_failed`), en plus de la limite par compte (R-B-08). Repli A : limite par compte seulement, plus un compteur en session.
 
 ---
 
@@ -298,6 +338,7 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | `format_non_supporte` | Format non pris en charge. Formats acceptés : TXT, PDF (texte) et DOCX. |
 | `document_vide` | Aucun texte n'a pu être extrait. S'il s'agit d'un PDF scanné, il n'est pas pris en charge. |
 | `docx_illisible` | Ce fichier DOCX est illisible ou endommagé. |
+| `pdf_illisible` | Ce fichier PDF est protégé ou endommagé : il n'a pas pu être lu. |
 | `document_trop_long` | Ce document est trop long pour être analysé (environ 300 000 caractères au plus). |
 | `stockage_impossible` | Le fichier n'a pas pu être enregistré. Réessayez plus tard. |
 | `embed_failed_*` | Le service d'analyse des documents est momentanément indisponible. Réessayez dans quelques minutes. |
@@ -336,7 +377,7 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 
 ## 9. Données de la base utilisées par A
 
-- `users` : A lit et écrit (comptes). Les changements de colonnes passent par B (R-B-08).
+- `users` : A lit et écrit (comptes). Les changements de colonnes passent par B (R-B-08). **Exception : A n'écrit jamais `users.credits`**, colonne de C dans une table lue par A (le solde se lit et se modifie par les fonctions de C).
 - `documents`, `chunks`, `api_tokens` : jamais en SQL direct par A, toujours par les fonctions de B.
 - `ai_requests`, `pricing`, `purchases`, `logs` : jamais en SQL direct par A, toujours par les fonctions de C.
 
@@ -347,3 +388,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | Date | Qui | Changement |
 |---|---|---|
 | 17/12/2026 | A | Version 1 : fonctions existantes de B relevées, propositions R-B-01 à R-B-10 et C-01 à C-07 |
+| 17/12/2026 | A | Corrections issues de la comparaison avec le code de B (`docs/architecture/ECARTS-CODE.md`, partie 4) : `embed()` ajoutée en 2.1 ; erreurs de `ingest_document()` et `search_question()` complétées ; R-B-08 : `password_changed_at` et index uniques sur les jetons ; C-01 : origine de `mime_type` (nouvelle demande R-B-11) ; C-03 : valeur de `logs.ip` en ligne de commande ; §9 : A n'écrit jamais `users.credits`. Nouvelles demandes : R-B-11 à R-B-13 (B), C-08 à C-10 (C), voir `docs/requests/INDEX.md` |

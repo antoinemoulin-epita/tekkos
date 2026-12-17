@@ -1,0 +1,136 @@
+# Backlog de la partie A
+
+Créé par le cadrage (prompt 01) le 17/12/2026. Source des tâches : `docs/THE_PLAN.md` §5 (palier 0) et §7 (paliers 1 à 4). Critères d'acceptation : `THE_PLAN.md` §5 et §6. Ce fichier suit l'avancement ; le plan ne dit pas où on en est.
+
+Statuts : **à faire**, **en cours**, **fait**, **bloqué** (en attente d'une demande à B ou C, avec repli décrit dans `docs/requests/`). Une tâche dont le repli est livré reste « en cours » tant que la vraie fonction n'est pas branchée.
+
+Estimations : heures pour Antoine avec Claude Code, relecture et tests compris. Elles sont réparties à partir des totaux du plan : palier 0 environ 21 h (le plan disait 15 à 20 h), palier 1 environ 10 h, palier 2 environ 30 h, palier 3 environ 21 h, palier 4 environ 28 h.
+
+Références de dépendances : `R-B-xx` et `C-xx` renvoient à `docs/CONTRACTS.md` ; leur état est dans `docs/requests/INDEX.md`.
+
+Ordre d'exécution confirmé (THE_PLAN §12) : 02, 03a, 03b (H1 à H5) ; 04 ; 03c (H5 à H9) ; 05a, 05b, 05c ; 03d (H9 à H12) ; 06 ; 03e et 08 (H12 à H15) ; 07 si le temps le permet ; 09 la veille. Règle de coupe : tout le palier 4, puis M2, M3, M1, puis le son. Le palier 2 ne se coupe jamais.
+
+## Palier 0 : socle obligatoire
+
+| Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
+|---|---|---|---|---|---|---|---|
+| P0-01 | Prod en HTTPS, vhost propre, script de déploiement | 0 | H1 | – | en cours | 1 h | 02 |
+| P0-02 | Environnement local Docker identique à la prod (+ Mailpit) | 0 | H1 | – | en cours | 1 h | 02 |
+| P0-03 | Socle PHP A, outillage front, gabarit, styles | 0 | H5 | P0-02 | en cours | 2 h | 03a |
+| P0-04 | Connexion, déconnexion, limitation des tentatives | 0 | H5 | P0-03 ; R-B-08, C-03 (replis) | en cours | 1 h | 03a |
+| P0-05 | Comptes de test Alice et Bruno vérifiés, compte admin, `bin/create-user.php` | 0 | H1 | P0-03 | en cours | 0,5 h | 03a |
+| P0-06 | Documents : liste, dépôt (TXT puis PDF et DOCX), édition, suppression | 0 | H5 puis H9 | P0-03 ; R-B-01, R-B-02 (replis) | à faire | 1,5 h | 03b |
+| P0-07 | Chat de base (sans streaming) : réponse, sources, « introuvable », erreurs | 0 | H5 | P0-06 ; C-01 (repli) | à faire | 1 h | 03b |
+| P0-08 | Inscription et validation par e-mail | 0 | H9 | P0-04 ; R-B-08 | à faire | 1 h | 03c |
+| P0-09 | Mot de passe oublié et réinitialisation | 0 | H9 | P0-08 ; R-B-12 | à faire | 1 h | 03c |
+| P0-10 | Profil : identité, changement d'e-mail (revalidation), changement de mot de passe | 0 | H9 | P0-08 ; R-B-08 | à faire | 1 h | 03c |
+| P0-11 | Jetons API : créer (affiché une fois), lister, révoquer | 0 | H12 | P0-03 ; R-B-06 | à faire | 1 h | 03c |
+| P0-12 | Droits sur chaque action : suite de tests Alice contre Bruno | 0 | H9 | P0-06, P0-07 | à faire | 1 h | 03c |
+| P0-13 | Crédits, offres, achat simulé, historique, factures PDF et XML | 0 | H12 | C-02, C-09 | à faire | 1,5 h | 03d |
+| P0-14 | Administration : utilisateurs, documents, statistiques, coûts IA, journaux | 0 | H12 | R-B-06, R-B-07, C-04, C-09 | à faire | 2 h | 03d |
+| P0-15 | Pages d'erreur 403, 404, 419, 429, 500 et messages humains | 0 | H5 puis H15 | P0-03 | en cours | 0,5 h | 03a, 03e |
+| P0-16 | Responsive et accessibilité | 0 | H15 | P0-14 | à faire | 1 h | 03e |
+| P0-17 | Passe sécurité complète | 0 | H15 | toutes les P0 | à faire | 1 h | 03e, 08 |
+| P0-18 | Notice d'installation (testée sur machine neuve) et guide utilisateur | 0 | H15 | P0-01, P0-02, P0-14 | à faire | 1,5 h | 03e |
+| P0-19 | Tests de bout en bout du parcours complet | 0 | H15 | P0-14 | à faire | 1,5 h | 03e |
+
+## Palier 1 : fondations du monde
+
+Aucun jalon du prof : travail hors cours, sans bloquer une preuve de jalon.
+
+| Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
+|---|---|---|---|---|---|---|---|
+| P1-01 | Dépendances 3D et animation, alias Vite, plugin GLSL, assets en `?url` et `server.origin` | 1 | hors jalon | P0-03 | à faire | 1 h | 04 |
+| P1-02 | Bus `bridge/events.js` : noms, `emit`, `on`, `once` avec délai, types JSDoc, tests (déjà commencé en P0-03) | 1 | hors jalon | – | à faire | 0,5 h | 04 |
+| P1-03 | `boot/quality.js` : détection, gouverneur, préférence, menu « Effets », tests | 1 | hors jalon | – | à faire | 1 h | 04 |
+| P1-04 | `World.js` : renderer, scène, caméra, boucle unique sur `gsap.ticker`, pause, contexte perdu, `dispose` ; `camera-rig.js` | 1 | hors jalon | P1-01 | à faire | 2 h | 04 |
+| P1-05 | `assets.js` : GLTFLoader sans décodeur WebAssembly, HDRI (`HDRLoader`) ou `RoomEnvironment`, cache, progression | 1 | hors jalon | P1-04 | à faire | 1 h | 04 |
+| P1-06 | `postfx.js` par niveau de qualité | 1 | hors jalon | P1-04 | à faire | 1 h | 04 |
+| P1-07 | Prisme v0 (géométrie procédurale) et matériau verre | 1 | hors jalon | P1-05 | à faire | 1 h | 04 |
+| P1-08 | Galaxie v0 : `Points` + shader, constellations, couleurs par type ; `galaxy_data.php` avec repli | 1 | hors jalon | P1-04, R-B-01 | à faire | 1 h | 04 |
+| P1-09 | fx-lab : page PHP, `lab/fx-lab.js`, préréglages, fixtures, `t` et `freeze`, API de debug | 1 | hors jalon | P1-04 | à faire | 1 h | 04 |
+| P1-10 | Captures Playwright des images fx-lab et références visuelles | 1 | hors jalon | P1-09 | à faire | 0,5 h | 04 |
+| P1-11 | `bridge/pages.js` : cycle de vie htmx, persistance du canvas vérifiée par un test (le module existe, le test de persistance reste à écrire) | 1 | hors jalon | P1-04 | à faire | 0,5 h | 04 |
+
+## Palier 2 : cœur RAG visuel (ne se coupe jamais)
+
+| Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
+|---|---|---|---|---|---|---|---|
+| P2-01 | `chat_stream.php` + `src/web/sse.php` + `bridge/sse.js` (parseur, annulation), tests | 2 | hors jalon | C-01 | à faire | 2 h | 05b |
+| P2-02 | Chat amélioré : formulaire intercepté si JS, POST classique conservé en repli | 2 | hors jalon | P2-01 | à faire | 1 h | 05b |
+| P2-M4-01 | `ui/upload.js` : XHR, progression, glisser-déposer accessible | 2 | hors jalon | P0-06 | à faire | 1,5 h | 05a |
+| P2-M4-02 | `upload.php` : réponse JSON avec `chunk_count` et `chunks` | 2 | hors jalon | R-B-01, R-B-02 | à faire | 1 h | 05a |
+| P2-M4-03 | `PaperSheet` + shader de dissolution | 2 | hors jalon | P1-04 | à faire | 2 h | 05a |
+| P2-M4-04 | Séquence `m04-depot` + erreurs | 2 | hors jalon | P2-M4-01..03 | à faire | 2 h | 05a |
+| P2-M5-01 | `Probe` + condensation SplitText | 2 | hors jalon | P1-04 | à faire | 2 h | 05b |
+| P2-M5-02 | `Shockwave` + coloration par distance dans le shader de la galaxie | 2 | hors jalon | P1-08 | à faire | 2,5 h | 05b |
+| P2-M5-03 | Allumage du top-K + étiquettes (troika sans worker) | 2 | hors jalon | P2-M5-02 | à faire | 1,5 h | 05b |
+| P2-M5-04 | `Threads` + `Capsule` + lueur du prisme | 2 | hors jalon | P2-M5-03 | à faire | 2 h | 05b |
+| P2-M5-05 | Cadran des distances (`ui/dial.js`, SVG accessible) | 2 | hors jalon | – | à faire | 1,5 h | 05b |
+| P2-M5-06 | Citations : parseur `[n]`, puces, liens phrase et étoile | 2 | hors jalon | P2-01 | à faire | 1,5 h | 05b |
+| P2-M5-07 | Séquence `m05-question` pilotée par événements, délais, annulation | 2 | hors jalon | tout M5 | à faire | 3 h | 05b |
+| P2-M6-01 | `source.php` et `file.php` | 2 | hors jalon | R-B-03, R-B-04 | à faire | 1 h | 05c |
+| P2-M6-02 | `PdfPage` : pdfjs-dist 6, `useWasm: false`, worker par `?url`, recherche de la page, surlignage | 2 | hors jalon | P2-M6-01 | à faire | 3 h | 05c |
+| P2-M6-03 | Séquence `m06-source` + panneau HTML | 2 | hors jalon | P2-M6-02 | à faire | 1,5 h | 05c |
+| P2-M7-01 | Séquence `m07-introuvable` + `ThresholdRing` + messages | 2 | hors jalon | P2-M5-05 | à faire | 1,5 h | 05c |
+
+## Palier 3 : mise en scène
+
+| Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
+|---|---|---|---|---|---|---|---|
+| P3-M1-01 | Préchargeur relié au chargement réel, séquence `m01-ouverture`, bouton Passer | 3 | hors jalon | P1-05, P1-07 | à faire | 4 h | 06 |
+| P3-M2-01 | Fixtures de démonstration (annoncées), contenu des 5 chapitres | 3 | hors jalon | P1-08 | à faire | 3 h | 06 |
+| P3-M2-02 | Séquence `m02-recit` : ScrollTrigger + Lenis, variantes mobile et mouvement réduit | 3 | hors jalon | P3-M2-01 | à faire | 6 h | 06 |
+| P3-M3-01 | Séquence `m03-plongee` : dispersion des étoiles d'exemple, vol, apparition des vraies | 3 | hors jalon | P1-08, P1-11 | à faire | 3 h | 06 |
+| P3-SON-01 | `audio/sound.js` (Howler, sprite, sourdine), sons branchés aux séquences | 3 | hors jalon | P2-M5-07 | à faire | 3 h | 06 |
+| P3-IMG-01 | Images de repli par chapitre (niveau repli) | 3 | hors jalon | P3-M2-01 | à faire | 2 h | 06 |
+
+## Palier 4 : démesure (coupé en premier)
+
+| Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
+|---|---|---|---|---|---|---|---|
+| P4-M8-01 | Voix du prisme (Web Speech API) | 4 | hors jalon | P2-M5-07 | à faire | 2 h | 07 |
+| P4-M9-01 | Prisme fracturé (asset A2), séquence `m09-panne`, interrupteur admin (via C-05) | 4 | hors jalon | P1-07, C-05 | à faire | 6 h | 07 |
+| P4-M10-01 | Page carte, OrbitControls, filtres, liste accessible | 4 | hors jalon | P1-08, P2-M6-03 | à faire | 5 h | 07 |
+| P4-M10-02 | Finale : logo 3D (asset A3), MeshSurfaceSampler | 4 | hors jalon | P4-M10-01 | à faire | 4 h | 07 |
+| P4-VID-01 | Vidéo héro rendue dans Blender (asset A7) | 4 | hors jalon | P1-07 | à faire | 5 h | 07 |
+| P4-SEM-01 | Carte du sens (si R-B-09 livré) | 4 | hors jalon | R-B-09, P4-M10-01 | à faire | 6 h | 07 |
+
+## Tâches ajoutées par le cadrage
+
+Marquées « ajoutée » : elles ne figurent pas dans `THE_PLAN.md` §5 et §7 et viennent des écarts relevés (`docs/architecture/ECARTS-CODE.md`, `docs/architecture/API-VERIFIEES.md`) ou des décisions de la session principale.
+
+| Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt | Origine |
+|---|---|---|---|---|---|---|---|---|
+| CAD-01 | Cadrage : architecture, backlog, demandes, risques, corrections des documents de référence | 0 | H1 | – | fait | 2 h | 01 | ajoutée |
+| AJ-01 | Service `fake-embed` (faux serveur d'embeddings déterministe) dans Docker et dans les tests e2e | 0 | H1 | P0-02 | à faire | 1 h | 02 | ajoutée |
+| AJ-02 | Entrypoint Docker : `.env` interne généré depuis `compose.yaml`, `composer install`, base `projetweb`, fuseau aligné | 0 | H1 | P0-02 | à faire | 0,5 h | 02 | ajoutée |
+| AJ-03 | Lanceur de tests PHP sans dépendance (`tests/web/run.php`) | 0 | selon la tâche | P0-03 | à faire | 0,5 h | 03a | ajoutée |
+| AJ-04 | Enveloppeur `audit()` et repli de la limitation des tentatives (session) tant que R-B-08 et C-03 manquent | 0 | selon la tâche | P0-03 | à faire | 0,5 h | 03a | ajoutée |
+| AJ-05 | Configuration htmx : `responseHandling` des pages d'erreur, `hx-history="false"` sur les pages sensibles, `historyRestoreAsHxRequest: false` | 0 | selon la tâche | P0-03 | à faire | 0,5 h | 03a | ajoutée |
+| AJ-06 | Test du site construit avec la CSP stricte (`npm run build`, sans `VITE_DEV_SERVER`), dont Basecoat sans `onclick` | 0 | selon la tâche | P0-03 | à faire | 0,5 h | 03a | ajoutée |
+| AJ-07 | Dépôt web provisoire `src/web/upload_provisoire.php` (jusqu'à `handle_upload()`) | 0 | selon la tâche | P0-06 | à faire | 1 h | 03b | ajoutée |
+| AJ-08 | Repli du chat avec `search_question()`, annoncé « réponse IA bientôt disponible » (jusqu'à `chat_answer()`) | 0 | selon la tâche | P0-07 | à faire | 0,5 h | 03b | ajoutée |
+| AJ-09 | Ajout de PHPMailer (dépendance Composer partagée, signalée à B et C) et gabarits d'e-mails | 0 | selon la tâche | P0-08 | à faire | 0,5 h | 03c | ajoutée |
+| AJ-10 | Suivi des demandes à B et C : relances, remplacement des replis quand une fonction est livrée, mise à jour de `docs/requests/INDEX.md` | 0 | selon la tâche | – | à faire | 1 h par jalon | tous | ajoutée |
+| AJ-11 | Fiches de soutenance (skill `/expliquer`) pour chaque module relu par l'équipe | 0 | selon la tâche | P0-17 | à faire | 2 h | 03e | ajoutée |
+| AJ-12 | Chaîne d'assets : police `.woff` pour troika, optimisation des GLB (quantification, WebP), mise à jour de `docs/ASSETS.md` et du prompt 04 | 1 | selon la tâche | P1-05 | à faire | 1 h | 04 | ajoutée |
+| AJ-13 | PR vers `main` et relecture croisée à chaque jalon (H5, H9, H12, H15) | 0 | selon la tâche | – | à faire | 0,5 h par jalon | tous | ajoutée |
+
+## Demandes ouvertes qui bloquent des tâches
+
+| Tâche | Attend | Repli en place |
+|---|---|---|
+| P0-04 | R-B-08 (colonnes de comptes), C-03 et C-08 (journal) | compteur en session ; `audit()` |
+| P0-06, P2-M4-02 | R-B-02 (`handle_upload`), R-B-01 (`list_chunk_refs`) | dépôt provisoire ; liste sans nombre de passages |
+| P0-07, P2-01 | C-01 (`chat_answer`) | passages de `search_question()` |
+| P0-08, P0-09, P0-10 | R-B-08, R-B-12 | expiration sur `created_at`, régénération de la session courante, e-mail non modifiable |
+| P0-11 | R-B-06 (liste et révocation des jetons) | création seulement |
+| P0-13, P0-14 | C-02, C-04, C-09, R-B-06, R-B-07 | pages « bientôt disponible », désactivation à la place de la suppression |
+| P2-M6-01 | R-B-03, R-B-04 | extrait de la réponse du chat |
+
+## Historique
+
+| Date | Changement |
+|---|---|
+| 17/12/2026 | Création : cadrage fait ; P0-01 à P0-05 et P0-15 en cours |
