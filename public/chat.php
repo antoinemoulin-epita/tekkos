@@ -16,7 +16,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../src/web/bootstrap.php';
 require_once __DIR__ . '/../src/documents.php';
 require_once __DIR__ . '/../src/search.php';
-require_once __DIR__ . '/../src/web/documents_view.php';
+require_once __DIR__ . '/../src/web/chat_flow.php';
 
 chatview_load_c();
 
@@ -40,14 +40,15 @@ $view = [
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     csrf_check();
 
-    $question = validate_text(post_string('question'), CHAT_QUESTION_MAX);
+    $question = chat_validate_question(post_string('question'));
     $view['question'] = $question['value'];
+    $wait = 0;
     if ($question['error'] !== null) {
         http_response_code(422);
-        $view['questionError'] = $question['value'] === '' ? 'Écrivez votre question.' : $question['error'];
-    } elseif ($documents !== [] && rate_limit_hit('chat', (string) $userId, CHAT_RATE_MAX, CHAT_RATE_WINDOW)) {
+        $view['questionError'] = $question['error'];
+    } elseif ($documents !== [] && ($wait = chat_throttle($userId)) > 0) {
         http_response_code(429);
-        header('Retry-After: ' . rate_limit_wait('chat', (string) $userId, CHAT_RATE_MAX, CHAT_RATE_WINDOW));
+        header('Retry-After: ' . $wait);
         $view['chatError'] = ['message' => human_error('trop_de_questions'), 'noCredits' => false];
     } elseif ($documents !== []) {
         $threshold = chatview_threshold();
@@ -60,7 +61,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $view['result'] = chatview_from_search($rows, $threshold, $types, $question['value']);
             }
         } catch (Throwable $error) {
-            $code = $error instanceof RuntimeException && !$error instanceof PDOException ? $error->getMessage() : '';
+            $code = exception_code($error);
             error_log('[tekkos] assistant (' . ($code !== '' ? $code : 'inconnu') . ') : ' . $error::class . ' ' . $error->getMessage());
             $view['chatError'] = ['message' => human_error($code), 'noCredits' => in_array($code, ['quota_epuise', 'credits_insuffisants'], true)];
             http_response_code(in_array($code, ['quota_epuise', 'credits_insuffisants'], true) ? 402 : 503);

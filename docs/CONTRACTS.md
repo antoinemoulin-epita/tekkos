@@ -369,6 +369,8 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | `paiement_refuse` | Le paiement simulé a été refusé. |
 | `facturation_incomplete` | Complétez l'adresse de facturation. |
 | `csrf` | Votre session a expiré. Rechargez la page. |
+| `aucun_document` | Déposez d'abord un document : les réponses viennent uniquement de vos documents. |
+| `introuvable` | Ce passage ou ce document est introuvable. |
 | tout autre code | Une erreur est survenue. Réessayez. |
 
 ---
@@ -411,3 +413,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | Nouvelle demande R-B-14 : `get_document()` et `chunk_count` dans `list_documents()` |
 | 17/12/2026 | A | Nouvelle demande R-B-15 (relecture sécurité) : taille du DOCX décompressé, `revoke_all_api_tokens()` |
 | 17/12/2026 | A | C-02 et C-04 : formats de retour attendus par les pages crédits, achats et administration (03d) ; statut inchangé : aucune fonction de C-02, C-03, C-04, R-B-06 (partie administration) ni R-B-07 n'existe encore dans le code |
+| 17/12/2026 | A | Palier 2, points d'entrée (fichier partagé) : `upload.php` renvoie `chunk_count: null` et `chunks: []` tant que R-B-01 manque (aucun nombre inventé), codes 413 (taille), 422 (fichier ou champ refusé), 429 (limite), 503 (`embed_failed_*`, `stockage_impossible`) ; `chat_stream.php` accepte `question` en champ ou en JSON, répond en JSON `{error, message}` avant l'ouverture du flux (401, 405, 419, 422 `question_invalide` ou `aucun_document`, 429), envoie toujours `retrieval` avant `done` ou `notfound`, et sans `chat_answer()` utilise un repli de A (recherche seule : `retrieval` avec `field` de 500, puis `notfound`, ou `done` avec `answer: ""` et `ai_available: false`) ; `done` porte `ai_available` et `sources[].type` ; `source.php` répond 501 `bientot_disponible` pour tout identifiant tant que R-B-03 manque ; `file.php` sert le fichier par un repli de A tant que R-B-04 manque. Nouveaux codes §7 : `aucun_document`, `introuvable` |

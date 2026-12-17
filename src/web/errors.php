@@ -42,6 +42,9 @@ const HUMAN_ERRORS = [
     'paiement_refuse' => 'Le paiement simulé a été refusé.',
     'facturation_incomplete' => "Complétez l'adresse de facturation.",
     'csrf' => 'Votre session a expiré. Rechargez la page.',
+    'aucun_document' => 'Déposez d\'abord un document : les réponses viennent uniquement de vos documents.',
+    'introuvable' => 'Ce passage ou ce document est introuvable.',
+    'non_connecte' => 'Votre session a expiré. Reconnectez-vous.',
 ];
 
 const HUMAN_ERROR_DEFAULT = 'Une erreur est survenue. Réessayez.';
@@ -54,6 +57,21 @@ function human_error(string $code): string
     }
 
     return HUMAN_ERRORS[$code] ?? HUMAN_ERROR_DEFAULT;
+}
+
+/**
+ * Code court porté par une exception de B ou C (RuntimeException dont le message est le code, CONTRACTS §1),
+ * ou chaîne vide pour toute autre exception (PDOException, Exception de smalot/pdfparser…) : leur message est
+ * technique et ne doit jamais devenir un message affiché.
+ */
+function exception_code(Throwable $error): string
+{
+    if (!$error instanceof RuntimeException || $error instanceof PDOException) {
+        return '';
+    }
+    $code = $error->getMessage();
+
+    return preg_match('/^[a-z][a-z0-9_]{0,63}$/', $code) === 1 ? $code : '';
 }
 
 /**

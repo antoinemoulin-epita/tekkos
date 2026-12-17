@@ -61,6 +61,19 @@ test("Bruno reçoit 404 sur les documents d'Alice et ne peut ni les modifier ni 
   const aliceDocId = (await row.getAttribute('data-document-id')) ?? '';
   expect(aliceDocId).toMatch(/^\d+$/);
 
+  // Un passage d'Alice, relevé dans le flux de l'assistant (événement retrieval), et la réponse de source.php pour elle.
+  const aliceCsrf = (await page.locator('meta[name="csrf-token"]').getAttribute('content')) ?? '';
+  const stream = await page.request.post('/chat_stream.php', {
+    headers: { 'X-CSRF-Token': aliceCsrf },
+    form: { question: 'Quel est le plafond de remboursement du repas ?' },
+  });
+  const retrievalLine = (await stream.text()).split('\n').find((line) => line.startsWith('data: {"k"')) ?? '';
+  // Tous les passages du top sont à Alice ; on préfère celui du document déposé par ce test.
+  const aliceTop = JSON.parse(retrievalLine.slice(6) || '{"top":[]}').top;
+  const aliceChunk = aliceTop.find((item) => String(item.document_id) === aliceDocId) ?? aliceTop[0];
+  expect(aliceChunk, "un passage d'Alice").toBeTruthy();
+  const aliceSourceStatus = (await page.request.get(`/source.php?chunk=${aliceChunk.chunk_id}`)).status();
+
   const brunoContext = await browser.newContext();
   const bruno = await brunoContext.newPage();
   watchConsole(bruno, errors);
@@ -85,6 +98,15 @@ test("Bruno reçoit 404 sur les documents d'Alice et ne peut ni les modifier ni 
       expect(response.status(), form.action).toBe(404);
       expect(await response.text()).not.toMatch(/Exception|SQLSTATE|\.php:\d+/);
     }
+
+    // Fichier et passage d'Alice : 404 pour Bruno. Tant que get_chunk() de B manque, source.php répond 501 à tout
+    // le monde, pour tout identifiant : la réponse ne révèle pas non plus l'existence du passage.
+    const file = await bruno.request.get(`/file.php?doc=${aliceDocId}`);
+    expect(file.status(), 'file.php').toBe(404);
+    expect(await file.text()).not.toMatch(/Exception|SQLSTATE|\.php:\d+|remboursement/);
+    const source = await bruno.request.get(`/source.php?chunk=${aliceChunk.chunk_id}`);
+    expect(source.status(), 'source.php').toBe(aliceSourceStatus === 501 ? 501 : 404);
+    expect(await source.text()).not.toMatch(/Exception|SQLSTATE|\.php:\d+|remboursement/);
 
     // Le chat de Bruno ne cite jamais le document d'Alice.
     await bruno.goto('/chat.php');

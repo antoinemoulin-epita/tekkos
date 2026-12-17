@@ -17,7 +17,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../src/web/bootstrap.php';
 require_once __DIR__ . '/../src/documents.php';
 require_once __DIR__ . '/../src/web/documents_view.php';
-require_once __DIR__ . '/../src/web/upload_provisoire.php';
+require_once __DIR__ . '/../src/web/upload_flow.php';
 
 doc_require_optional('upload.php');
 
@@ -52,40 +52,22 @@ if ($method === 'POST') {
         $view['old'] = ['title' => $title['value'], 'description' => $description['value']];
         $view['fieldErrors'] = array_filter(['title' => $title['error'], 'description' => $description['error']]);
 
-        if ($view['fieldErrors'] === [] && rate_limit_hit('upload', (string) $userId, UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW)) {
+        $wait = $view['fieldErrors'] === [] ? doc_upload_throttle($userId) : 0;
+        if ($wait > 0) {
             http_response_code(429);
-            header('Retry-After: ' . rate_limit_wait('upload', (string) $userId, UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW));
+            header('Retry-After: ' . $wait);
             $view['uploadError'] = human_error('trop_de_depots');
             $view['documents'] = doc_list_for_view($userId);
             render('pages/documents', $view);
             exit;
         }
         if ($view['fieldErrors'] === []) {
-            $stored = null;
             try {
-                $file = $_FILES['file'] ?? null;
-                if (!is_array($file)) {
-                    throw new RuntimeException('fichier_manquant');
-                }
-                $stored = function_exists('handle_upload') ? handle_upload($file) : upload_provisoire($file);
-                $docTitle = $title['value'] !== '' ? $title['value'] : doc_default_title((string) $stored['original_name']);
-                $docId = ingest_document($userId, $stored['path'], $stored['filename'], $stored['mime'], $docTitle, $description['value']);
-
-                audit($userId, 'document_upload', ['document_id' => $docId, 'mime' => $stored['mime']]);
-                flash('success', 'Document « ' . $docTitle . ' » ajouté.');
+                $doc = doc_ingest_upload($userId, $_FILES['file'] ?? null, $title['value'], $description['value']);
+                flash('success', 'Document « ' . $doc['title'] . ' » ajouté.');
                 redirect('/documents.php');
-            } catch (Throwable $error) {
-                // Le fichier déjà rangé ne doit pas rester sans document (CONTRACTS R-B-13 point 2).
-                if (is_array($stored) && is_string($stored['path'] ?? null) && is_file($stored['path'])) {
-                    unlink($stored['path']);
-                }
-                $code = $error instanceof RuntimeException && !$error instanceof PDOException ? $error->getMessage() : '';
-                if ($code === '' && is_array($stored) && doc_type((string) $stored['mime']) === 'pdf') {
-                    // smalot/pdfparser lève une Exception en anglais (PDF chiffré ou corrompu) : jamais affichée.
-                    $code = 'pdf_illisible';
-                }
-                error_log('[tekkos] dépôt refusé (' . ($code !== '' ? $code : 'inconnu') . ') : ' . $error::class . ' ' . $error->getMessage());
-                $view['uploadError'] = doc_error_message($code);
+            } catch (RuntimeException $error) {
+                $view['uploadError'] = doc_error_message($error->getMessage());
             }
         }
         http_response_code(422);
