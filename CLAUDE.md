@@ -31,7 +31,8 @@ Règles :
 
 | Commande | Effet |
 |---|---|
-| `docker compose -f infra/dev/compose.yaml up -d` | site local (Apache + PHP 8.4) sur http://localhost:8080, MariaDB 11.8, Mailpit sur http://localhost:8025 |
+| `docker compose -f infra/dev/compose.yaml up -d` | site local (Apache + PHP 8.4) sur http://localhost:8080, MariaDB 11.8 (port 3307), Mailpit sur http://localhost:8025, faux serveur d'embeddings `fake-embed` (sans quota Cohere) ; mode d'emploi dans `infra/dev/README.md` |
+| `docker compose -f infra/dev/compose.yaml exec web <commande>` | commande dans le conteneur PHP (`php …`, `composer install`) : ni PHP ni Composer ne sont requis sur la machine |
 | `npm run dev` | serveur Vite (rechargement à chaud) |
 | `npm run build` | build de production dans `public/build/` |
 | `npm run lint` / `npm run format` | ESLint / Prettier |
@@ -40,6 +41,7 @@ Règles :
 | `composer install` | dépendances PHP |
 | `php -l <fichier>` | vérification de syntaxe PHP |
 | `node .claude/hooks/test-hooks.mjs` | autotest des hooks du kit |
+| `bash infra/checks/smoke.sh https://antoine.moulin.13h37.io [jeton]` | tests de fumée de la prod, lecture seule (`infra/deploy.sh` se lance sur le serveur, par un humain) |
 
 Certaines commandes n'existent qu'après les prompts 02 et 03a (`docs/prompts/`). Si une commande manque, signale-le et propose de l'ajouter : ne l'invente pas.
 
