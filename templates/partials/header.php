@@ -32,7 +32,7 @@ $linkClass = 'flex min-h-11 items-center rounded-md px-3 text-sm text-dim transi
     <div class="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
         <a href="<?= $viewer === null ? '/' : '/dashboard.php' ?>" class="flex min-h-11 items-center font-display text-2xl text-ink">Tekkos</a>
 
-        <button type="button" class="btn hidden max-md:[.js_&]:inline-flex" data-variant="ghost" data-nav-toggle aria-expanded="false" aria-controls="nav-menu">
+        <button type="button" class="btn hidden min-w-11 max-md:[.js_&]:inline-flex" data-variant="ghost" data-nav-toggle aria-expanded="false" aria-controls="nav-menu">
             Menu
         </button>
 

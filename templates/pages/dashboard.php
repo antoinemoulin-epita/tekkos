@@ -13,7 +13,7 @@
     </header>
 
     <ul class="grid gap-4 sm:grid-cols-2">
-        <li class="card">
+        <li class="card flex flex-col">
             <header>
                 <h2 class="text-2xl">Documents</h2>
                 <p data-document-count>
@@ -25,17 +25,17 @@
                 </p>
                 <p>Déposez vos fichiers TXT, PDF ou DOCX et gérez-les.</p>
             </header>
-            <footer class="flex flex-wrap gap-2">
+            <footer class="mt-auto flex flex-wrap gap-2">
                 <a href="/documents.php#file" class="btn">Déposer un document</a>
                 <a href="/documents.php" class="btn" data-variant="secondary">Voir mes documents</a>
             </footer>
         </li>
-        <li class="card">
+        <li class="card flex flex-col">
             <header>
                 <h2 class="text-2xl">Assistant</h2>
                 <p>Posez une question : la réponse cite ses sources dans vos documents.</p>
             </header>
-            <footer>
+            <footer class="mt-auto">
                 <a href="/chat.php" class="btn">Poser une question</a>
             </footer>
         </li>

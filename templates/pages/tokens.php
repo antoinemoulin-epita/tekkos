@@ -91,7 +91,7 @@
             <p>Liste de vos documents, en remplaçant VOTRE_JETON par le jeton créé :</p>
         </header>
         <section>
-            <pre class="rounded-md border border-line bg-surface-2 p-4 text-sm whitespace-pre-wrap break-all"><code>curl -H "Authorization: Bearer VOTRE_JETON" <?= e($apiUrl) ?></code></pre>
+            <pre class="rounded-md border border-line bg-surface-2 p-4 text-sm overflow-x-auto whitespace-pre"><code>curl -H "Authorization: Bearer VOTRE_JETON" <?= e($apiUrl) ?></code></pre>
         </section>
     </section>
 </section>

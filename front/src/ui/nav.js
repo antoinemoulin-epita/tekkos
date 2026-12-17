@@ -25,6 +25,14 @@ export function initNav() {
     const toggle = event.target instanceof Element ? event.target.closest('[data-nav-toggle]') : null;
     if (toggle) setOpen(toggle.getAttribute('aria-expanded') !== 'true');
   });
+  // Un appui en dehors du bouton et du menu ferme le menu ouvert.
+  document.addEventListener('pointerdown', (event) => {
+    const toggle = document.querySelector('[data-nav-toggle]');
+    if (toggle?.getAttribute('aria-expanded') !== 'true') return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && (target.closest('[data-nav-toggle]') || target.closest('#nav-menu'))) return;
+    setOpen(false);
+  });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     const toggle = document.querySelector('[data-nav-toggle]');

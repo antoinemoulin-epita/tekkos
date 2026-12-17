@@ -8,7 +8,7 @@
  */
 ?>
 <section class="mx-auto grid w-full max-w-2xl grid-cols-1 gap-6">
-    <p><a href="/documents.php" class="text-sm text-dim underline underline-offset-4 hover:text-ink">Retour à mes documents</a></p>
+    <p><a href="/documents.php" class="inline-flex min-h-11 items-center text-sm text-dim underline underline-offset-4 hover:text-ink">Retour à mes documents</a></p>
     <div class="card">
         <header>
             <h1 class="text-4xl">Modifier un document</h1>

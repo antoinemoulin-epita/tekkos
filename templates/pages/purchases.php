@@ -14,7 +14,7 @@ $td = 'flex justify-between gap-4 px-3 py-1 sm:table-cell sm:py-3 before:text-sm
     <header class="grid gap-2">
         <h1 class="text-4xl sm:text-5xl">Mes achats</h1>
         <p class="text-dim">Historique de vos achats simulés et de leurs factures.</p>
-        <p><a href="/credits.php" class="text-sm underline underline-offset-4 hover:text-ink">Acheter des crédits</a></p>
+        <p><a href="/credits.php" class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 hover:text-ink">Acheter des crédits</a></p>
     </header>
 
     <?php if (!$available) : ?>

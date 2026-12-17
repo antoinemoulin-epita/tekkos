@@ -20,7 +20,7 @@ $hasError = $formError !== null;
                 <div class="alert mb-6" data-variant="destructive" role="alert" id="login-error">
                     <p><?= e($formError) ?></p>
                     <?php if ($showResend) : ?>
-                        <p><a href="/verify.php?resend=1">Renvoyer le lien de validation</a></p>
+                        <p><a href="/verify.php?resend=1" class="inline-flex min-h-11 items-center">Renvoyer le lien de validation</a></p>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -42,7 +42,7 @@ $hasError = $formError !== null;
         </section>
         <footer class="flex flex-col items-start gap-2 text-sm">
             <a href="/forgot.php" class="inline-flex min-h-11 items-center underline underline-offset-4">Mot de passe oublié ?</a>
-            <p class="text-dim">Pas encore de compte ? <a href="/register.php" class="underline underline-offset-4">Créer un compte</a></p>
+            <p class="text-dim">Pas encore de compte ? <a href="/register.php" class="inline-flex min-h-11 items-center underline underline-offset-4">Créer un compte</a></p>
         </footer>
     </div>
 </section>

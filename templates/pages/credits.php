@@ -13,7 +13,7 @@
     <header class="grid gap-2">
         <h1 class="text-4xl sm:text-5xl">Crédits</h1>
         <p class="text-dim">Chaque question posée à l'assistant consomme des crédits. Les achats sont simulés : aucun paiement réel.</p>
-        <p><a href="/purchases.php" class="text-sm underline underline-offset-4 hover:text-ink">Voir mes achats et mes factures</a></p>
+        <p><a href="/purchases.php" class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 hover:text-ink">Voir mes achats et mes factures</a></p>
     </header>
 
     <section class="card" aria-labelledby="balance-title">

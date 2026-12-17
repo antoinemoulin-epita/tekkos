@@ -84,6 +84,22 @@
   }
 }
 
+/* Cibles tactiles d'au moins 44 px sur mobile (règle d'accessibilité) : boutons et champs de Basecoat. */
+@media (max-width: 767px) {
+  .btn,
+  .input,
+  select,
+  textarea {
+    min-height: 2.75rem;
+  }
+}
+
+/* Basecoat équilibre le texte des encadrés (text-balance), ce qui les rend plus étroits que leur cadre. */
+.alert > p,
+.alert > div {
+  text-wrap: pretty;
+}
+
 /* Le canvas du monde 3D reste derrière la page et n'intercepte jamais les clics. */
 #world {
   position: fixed;

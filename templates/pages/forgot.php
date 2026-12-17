@@ -26,7 +26,7 @@
             </form>
         </section>
         <footer>
-            <p class="text-sm text-dim"><a href="/login.php" class="underline underline-offset-4">Retour à la connexion</a></p>
+            <p class="text-sm text-dim"><a href="/login.php" class="inline-flex min-h-11 items-center underline underline-offset-4">Retour à la connexion</a></p>
         </footer>
     </div>
 </section>
