@@ -53,10 +53,12 @@ Sécurité, à respecter :
 ```bash
 npx @gltf-transform/cli inspect assets/export/prism.glb
 npx @gltf-transform/cli optimize assets/export/prism.glb front/public/models/prism.glb \
-  --compress meshopt --texture-compress webp
+  --compress quantize --texture-compress webp
 npx @gltf-transform/cli inspect front/public/models/prism.glb
 ```
-Vérifier les options avec `npx @gltf-transform/cli optimize --help` (elles évoluent). Côté three : `GLTFLoader.setMeshoptDecoder(MeshoptDecoder)` (import de `three/examples/jsm/libs/meshopt_decoder.module.js`), à vérifier via Context7.
+**Pas de meshopt ni de draco.** Leurs décodeurs sont en WebAssembly, que la CSP stricte de production bloque (`script-src 'self'`, sans `'wasm-unsafe-eval'` : voir `docs/architecture/API-VERIFIEES.md` §3.5). On garde donc la quantification seule (`--compress quantize`, extension `KHR_mesh_quantization`, lue nativement par `GLTFLoader`) et des textures WebP. Côté three : `GLTFLoader` simple, sans `setMeshoptDecoder` ni `setDRACOLoader` (`front/src/world/assets.js`).
+
+Vérifier les options avec `npx @gltf-transform/cli optimize --help` (elles évoluent), en particulier la simplification appliquée par défaut, qui ne doit pas abîmer les biseaux du prisme. Les GLB sont importés dans le code avec le suffixe `?url` de Vite (pas avec `import.meta.env.BASE_URL` seul, qui ne marche qu'au build).
 
 Contrôles après optimisation : nombre de triangles, taille du fichier, noms des nœuds conservés (les séquences les utilisent), bornes (`inspect`), aperçu dans fx-lab.
 

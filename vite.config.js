@@ -3,6 +3,7 @@
 // En build : les fichiers vont dans public/build/ et PHP lit public/build/.vite/manifest.json.
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
+import glsl from 'vite-plugin-glsl';
 
 export default defineConfig(({ command }) => ({
   // Entrée unique déclarée au niveau racine : elle sert au dev et au build.
@@ -11,7 +12,8 @@ export default defineConfig(({ command }) => ({
   base: command === 'build' ? '/build/' : '/',
   // Assets servis tels quels (modèles 3D, sons, images), copiés dans public/build/.
   publicDir: 'front/public',
-  plugins: [tailwindcss()],
+  // Shaders .glsl importés comme chaînes, avec #include "chunks/…" (les #include <…> de three restent intacts).
+  plugins: [tailwindcss(), glsl()],
   server: {
     port: 5173,
     strictPort: true,
@@ -25,6 +27,9 @@ export default defineConfig(({ command }) => ({
     manifest: true,
     // Aucun fichier intégré en data: (polices comprises) : la CSP stricte n'autorise que 'self'.
     assetsInlineLimit: 0,
+    // Le morceau du monde (three, postprocessing, gsap) dépasse 500 Ko minifié ; il est chargé à part, après
+    // le premier affichage. Budget THE_PLAN §4.8 : 600 Ko gzip. On garde une alerte au-delà de 1 Mo minifié.
+    chunkSizeWarningLimit: 1000,
     target: 'es2022',
   },
 }));
