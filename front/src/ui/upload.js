@@ -343,6 +343,8 @@ export function mountUpload(root, { createXhr, fetchImpl } = {}) {
       input.focus();
     } else if (outcome.aborted) {
       machine.send('cancel');
+      // Code interne (pas un message d'erreur affiché) : la feuille de M4 s'efface sans se froisser.
+      emit('upload-error', { code: 'annule', message: 'Envoi annulé.' });
       say('Envoi annulé.');
       input.focus();
     } else {

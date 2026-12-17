@@ -6,12 +6,14 @@
  * du palier 2 : papier, sonde, onde…) l'emporte sur `play` quand il désigne un préréglage connu. Ce module :
  * 1. impose le niveau et la graine, crée le monde (sans gouverneur, sans galaxy_data.php) ;
  * 2. charge les données de démonstration (fixtures) et les émet par tekkos:galaxy, comme en vrai ;
- * 3. applique le préréglage ; si freeze, rend une seule image au temps t et arrête la boucle ;
+ * 3. applique le préréglage, ou joue la séquence (play=m04 à m07, sequences/lab.js) ; si freeze, rend une
+ *    seule image au temps t et arrête la boucle ;
  * 4. pose document.documentElement.dataset.labReady = "1" quand l'image est prête (attendu par Playwright).
  */
 import { emit } from '../bridge/events.js';
 import { detectQuality, isLevel } from '../boot/quality.js';
 import { startWorld } from '../boot/world-loader.js';
+import { isSequenceId } from '../sequences/ids.js';
 import { applyPreset, presetId, setLabGalaxy } from './presets.js';
 
 const DATA_SETS = new Set(['demo', 'empty']);
@@ -27,7 +29,10 @@ const DATA_SETS = new Set(['demo', 'empty']);
  * @returns {string}
  */
 function requestedPreset(raw) {
-  return presetId(raw.preset) === raw.preset ? /** @type {string} */ (raw.preset) : presetId(raw.play);
+  if (presetId(raw.preset) === raw.preset) return /** @type {string} */ (raw.preset);
+  // Séquences écrites (m04 à m07) : jouées par sequences/lab.js.
+  if (isSequenceId(raw.play)) return /** @type {string} */ (raw.play);
+  return presetId(raw.play);
 }
 
 /**
@@ -75,6 +80,8 @@ export async function mountLab(root) {
   const html = document.documentElement;
   delete html.dataset.labReady;
   const quality = params.quality ?? detectQuality({ commit: false }).level;
+  /** @type {(() => void) | null} */
+  let stopSequence = null;
 
   const world = await startWorld({
     lab: true,
@@ -87,9 +94,16 @@ export async function mountLab(root) {
     const data = await loadData(params.data);
     emit('galaxy', data);
     setLabGalaxy(data);
-    await applyPreset(world, params.play, { immediate: true });
-    if (params.freeze) world.freezeAt(params.t);
-    else world.seek(params.t);
+    if (isSequenceId(params.play)) {
+      const lab = await import('../sequences/lab.js');
+      lab.setLabBase(data);
+      stopSequence = lab.stopLabSequence;
+      await lab.runLabSequence(world, params.play, { t: params.t, freeze: params.freeze, root });
+    } else {
+      await applyPreset(world, params.play, { immediate: true });
+      if (params.freeze) world.freezeAt(params.t);
+      else world.seek(params.t);
+    }
   }
   writeStatus(root, params, world);
   // Deux images : la dernière rendue est bien à l'écran avant la capture.
@@ -99,6 +113,7 @@ export async function mountLab(root) {
   html.dataset.labReady = '1';
 
   return () => {
+    stopSequence?.();
     delete html.dataset.labReady;
     delete html.dataset.labPreset;
   };

@@ -29,3 +29,6 @@ assets/export/
 # --- Divers ---
 .DS_Store
 .tmp/
+
+# --- Captures de référence du fx-lab (GPU local, voir playwright.config.js) ---
+tests/e2e/lab/**/*-snapshots/

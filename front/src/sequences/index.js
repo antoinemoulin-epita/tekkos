@@ -1,0 +1,17 @@
+/**
+ * Registre des séquences : identifiant vers module ({meta, build, prepare?}).
+ * Chargé seulement avec le monde (régisseur) ou par fx-lab : jamais dans le JS de l'interface.
+ */
+import * as m04 from './m04-depot.js';
+import * as m05 from './m05-question.js';
+import * as m06 from './m06-source.js';
+import * as m07 from './m07-introuvable.js';
+
+/**
+ * @typedef {{meta: {id: string, titre: string, palier: number, labels: string[], station: string,
+ *   fixtures: string[], errorLabels?: string[]}, build: (ctx: any) => gsap.core.Timeline,
+ *   prepare?: (ctx: any) => Promise<unknown>}} SequenceModule
+ */
+
+/** @type {Readonly<Record<string, SequenceModule>>} */
+export const SEQUENCES = Object.freeze({ m04, m05, m06, m07 });

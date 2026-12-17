@@ -164,7 +164,26 @@ async function launch(options) {
 
   document.documentElement.dataset.world = 'ready';
   emit('world-ready', { quality: level });
+  // Régisseur des séquences (morceau séparé, chargé avec le monde) : jamais dans fx-lab, qui les joue lui-même.
+  if (!options.lab) startDirector(world);
   return world;
+}
+
+/**
+ * Charge le régisseur des séquences (M4 à M7) et le libère avec le monde.
+ * @param {import('../world/World.js').World} world
+ */
+function startDirector(world) {
+  import('../sequences/director.js')
+    .then(({ createDirector }) => {
+      if (state.world !== world || world.disposed) return;
+      const director = createDirector(world);
+      state.offs.push(() => director.dispose());
+    })
+    .catch((error) => {
+      // Sans régisseur, l'interface reste complète : seules les séquences manquent.
+      if (import.meta.env.DEV) console.warn('Séquences indisponibles', error);
+    });
 }
 
 /** Réagit aux changements de niveau (menu « Effets », gouverneur, debug). */

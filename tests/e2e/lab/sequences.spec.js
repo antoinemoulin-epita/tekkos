@@ -1,0 +1,157 @@
+/**
+ * Captures des séquences M4 à M7 dans fx-lab (THE_PLAN §6, .claude/rules/tests.md) : une capture par
+ * étiquette, monde figé, données d'exemple, graine 1, niveau haute.
+ *
+ * Projet Playwright « gpu » seulement (Chromium avec accélération matérielle) : les références sont
+ * produites sur la machine d'Antoine (GPU Apple M4 Pro), jamais en CI. Seuil toléré : 3 % de pixels
+ * différents (maxDiffPixelRatio 0.03), pour le grain du bloom et l'anticrénelage qui varient d'un pilote à
+ * l'autre ; une séquence cassée (objet absent, étape manquante) dépasse largement ce seuil.
+ *
+ * Instant de chaque capture : étiquette + 0,3 s (le temps fort est engagé et visible ; à l'instant exact,
+ * certaines étapes n'ont pas encore changé l'image). Les instants viennent de window.__tekkos.labels(id).
+ */
+import { test, expect } from '@playwright/test';
+
+const SEQUENCES = ['m04', 'm05', 'm06', 'm07'];
+const OFFSET = 0.3;
+/** Réponses 4xx et 501 voulues ailleurs : aucune ici, la page fx-lab n'appelle aucun point d'entrée. */
+const TOLERATED = [];
+
+/** @type {string[]} */
+let consoleErrors = [];
+
+test.beforeEach(async ({ page }) => {
+  consoleErrors = [];
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    if (!TOLERATED.some((pattern) => pattern.test(message.text()))) consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => consoleErrors.push(error.message));
+});
+
+test.afterEach(() => {
+  expect(consoleErrors, 'erreurs dans la console').toEqual([]);
+});
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} query
+ */
+async function openLab(page, query) {
+  await page.goto(`/fx-lab.php?${query}`);
+  await page.waitForFunction(() => document.documentElement.dataset.labReady === '1', null, {
+    timeout: 20_000,
+  });
+}
+
+/** @param {number} t */
+const fmt = (t) => (Math.round(t * 1000) / 1000).toFixed(3);
+
+for (const id of SEQUENCES) {
+  test(`${id} : une capture figée par étiquette`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await openLab(page, `play=${id}&seed=1&quality=haute&data=demo&t=0&freeze=1`);
+    expect(await page.evaluate(() => window.__tekkos?.info().quality)).toBe('haute');
+    const labels = await page.evaluate((seq) => window.__tekkos.labels(seq), id);
+    expect(labels).toBeTruthy();
+    const names = Object.keys(labels).filter((name) => name !== 'end');
+    expect(names.length).toBeGreaterThanOrEqual(4);
+
+    for (const name of names) {
+      const t = Math.min(labels[name] + OFFSET, labels.end);
+      await openLab(page, `play=${id}&seed=1&quality=haute&data=demo&t=${fmt(t)}&freeze=1`);
+      const info = await page.evaluate(() => window.__tekkos.info());
+      expect(info.frozen, `${id} ${name} figé`).toBe(true);
+      await expect(page).toHaveScreenshot(`${id}-${name}.png`, {
+        maxDiffPixelRatio: 0.03,
+        mask: [page.locator('[data-lab-status]')],
+        animations: 'disabled',
+      });
+    }
+  });
+}
+
+test('m05 joué de bout en bout (événements simulés) : sauts aux étiquettes et relance au milieu', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openLab(page, 'play=m05&seed=1&quality=haute&data=demo');
+  // Lecture complète avec retrieval à 0,9 s et des morceaux de réponse toutes les 50 ms.
+  await page.waitForFunction(() => window.__tekkos.info().prism === 'answer', null, { timeout: 15_000 });
+  const objects = await page.evaluate(() => window.__tekkos.info().objects);
+  expect(objects.threads).toBe(true);
+  expect(objects.labels).toBe(true);
+
+  // Saut à chaque étiquette : état cohérent (monde figé, aucune exception).
+  const labels = await page.evaluate(() => window.__tekkos.labels('m05'));
+  for (const name of Object.keys(labels).filter((n) => n !== 'end')) {
+    const result = await page.evaluate((label) => window.__tekkos.seek('m05', label), name);
+    expect(result.time).toBeCloseTo(labels[name], 3);
+  }
+
+  // Interruption : la séquence relancée au milieu repart d'un état stable, sans animation fantôme.
+  await page.evaluate(() => window.__tekkos.play('m05'));
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => window.__tekkos.play('m05'));
+  await page.waitForFunction(() => window.__tekkos.info().prism === 'answer', null, { timeout: 15_000 });
+  const after = await page.evaluate(() => window.__tekkos.info());
+  expect(after.frozen).toBe(false);
+});
+
+test('mouvement réduit : m05 et m07 donnent les mêmes informations, sans vol', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openLab(page, 'play=m05&seed=1&quality=haute&data=demo');
+  await page.waitForFunction(() => window.__tekkos.info().prism === 'answer', null, { timeout: 15_000 });
+  const info = await page.evaluate(() => window.__tekkos.info());
+  expect(info.reducedMotion).toBe(true);
+  expect(info.objects.threads).toBe(true);
+  // Séquence réduite : courte (≤ 1,2 s), étiquettes toutes présentes.
+  const labels = await page.evaluate(() => window.__tekkos.labels('m05'));
+  expect(labels.end).toBeLessThanOrEqual(1.2);
+  await openLab(page, 'play=m07&seed=1&quality=haute&data=demo&t=0.8&freeze=1');
+  await expect(page).toHaveScreenshot('m07-reduit.png', {
+    maxDiffPixelRatio: 0.03,
+    mask: [page.locator('[data-lab-status]')],
+  });
+});
+
+test('niveau basse : m04 annonce le ratio des particules seulement s’il dépasse 1', async ({ page }) => {
+  await openLab(page, 'play=m04&seed=1&quality=basse&data=demo&t=6&freeze=1');
+  // 42 passages, plafond de 800 en basse : une particule par passage, pas de note de ratio.
+  await expect(page.locator('[data-upload-counter] p').first()).toHaveText('42 passages ajoutés');
+  await expect(page.locator('[data-upload-counter] p').nth(1)).toBeHidden();
+});
+
+test('mesure au niveau haute pendant l’onde de m05 (appels de dessin, temps d’image)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  await openLab(page, 'play=m05&seed=1&quality=haute&data=demo');
+  // L'onde part à retrieval (0,9 s) et dure 1 s : échantillons pendant cette fenêtre.
+  const samples = await page.evaluate(async () => {
+    const out = [];
+    const start = performance.now();
+    while (performance.now() - start < 2600) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const s = window.__tekkos.stats();
+      out.push({
+        t: Math.round(performance.now() - start),
+        calls: s.scene.calls,
+        frame: s.frame.calls,
+        ms: s.frameMs,
+        fps: s.fps,
+      });
+    }
+    return out;
+  });
+  const during = samples.filter((s) => s.t >= 900 && s.t <= 2200);
+  const maxCalls = Math.max(...during.map((s) => s.calls));
+  const median = during.map((s) => s.ms).sort((a, b) => a - b)[during.length >> 1];
+  testInfo.annotations.push({
+    type: 'mesure',
+    description: `onde m05, haute : ${maxCalls} appels de dessin (scène), ${Math.max(...during.map((s) => s.frame))} avec le post-traitement, temps d'image médian ${median} ms`,
+  });
+  console.log(testInfo.annotations.at(-1)?.description);
+  expect(maxCalls).toBeLessThanOrEqual(60);
+});

@@ -170,6 +170,29 @@
   background: color-mix(in oklab, var(--c-answer) 18%, transparent);
 }
 
+/* Survol d'une étoile du top (M5, sequences/director.js) : la citation et sa source se surlignent. */
+.citation[data-star-hover] {
+  border-color: var(--c-focus);
+  background: color-mix(in oklab, var(--c-focus) 22%, transparent);
+}
+
+[data-source][data-star-hover] {
+  border-color: var(--c-focus);
+}
+
+/* Copie visuelle de la question dont les lettres se condensent en sonde (M5) : décorative, sans clic. */
+.sequence-letters {
+  position: fixed;
+  z-index: 40;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: pre-wrap;
+  color: var(--c-answer);
+  pointer-events: none;
+  user-select: none;
+}
+
 /* Cadran des distances. */
 .dial-svg {
   display: block;

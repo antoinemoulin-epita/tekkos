@@ -42,7 +42,7 @@ $flashes = flash_take();
 $fullTitle = $title === 'Tekkos' ? 'Tekkos' : $title . ' · Tekkos';
 ?>
 <!doctype html>
-<html lang="fr" class="dark">
+<html lang="fr" class="dark"<?= app_is_local() ? ' data-env="local"' : '' ?>>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

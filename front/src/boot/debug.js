@@ -7,6 +7,10 @@
  */
 import { getQuality, isLevel, LEVELS, setQuality } from './quality.js';
 import { applyPreset, PRESETS, presetId } from '../lab/presets.js';
+import { isSequenceId, SEQUENCE_IDS } from '../sequences/ids.js';
+
+/** Séquences du banc d'essai, chargées à la demande. */
+const lab = () => import('../sequences/lab.js');
 
 /**
  * @param {import('../world/World.js').World} world
@@ -28,21 +32,30 @@ export function installDebug(world, { panel = false } = {}) {
       return isLevel(level) ? setQuality(level, 'debug') : false;
     },
     /**
-     * Joue un préréglage (puis une séquence quand elles existeront).
+     * Joue un préréglage, ou une séquence (m04 à m07) avec ses fixtures et des événements simulés.
      * @param {string} id
+     * @param {{immediate?: boolean, t?: number}} [options]
      */
-    play(id, { immediate = false } = {}) {
+    play(id, { immediate = false, t = 0 } = {}) {
+      if (isSequenceId(id)) return lab().then((m) => m.runLabSequence(world, id, { t }).then(() => id));
       return applyPreset(world, id, { immediate }).then((preset) => {
         world.resume();
         return preset;
       });
     },
     /**
-     * Fige le monde sur un préréglage à l'instant t (secondes). Les étiquettes viendront avec les séquences.
+     * Fige le monde à l'instant `at` : préréglage (secondes), ou séquence (étiquette ou secondes).
      * @param {string} id
      * @param {number | string} [at]
      */
     seek(id, at = 0) {
+      if (isSequenceId(id)) {
+        const label = typeof at === 'string' && !Number.isFinite(Number(at)) ? at : null;
+        const t = label === null ? Number(at) || 0 : 0;
+        return lab()
+          .then((m) => m.runLabSequence(world, id, { freeze: true, label, t }))
+          .then(({ time }) => ({ id, time }));
+      }
       return applyPreset(world, id, { immediate: true }).then(() => {
         world.freezeAt(Number(at) || 0);
         return presetId(id);
@@ -59,6 +72,17 @@ export function installDebug(world, { panel = false } = {}) {
     },
     presets() {
       return Object.keys(PRESETS);
+    },
+    /** Séquences disponibles. */
+    sequences() {
+      return [...SEQUENCE_IDS];
+    },
+    /**
+     * Étiquettes d'une séquence avec leurs instants (secondes) et sa durée.
+     * @param {string} id
+     */
+    labels(id) {
+      return isSequenceId(id) ? lab().then((m) => m.labelsOf(world, id)) : Promise.resolve(null);
     },
     /**
      * Vérifie les fuites : bascule plusieurs fois de niveau (reconstruction du verre, des points et du

@@ -1,0 +1,205 @@
+/**
+ * Séquences dans fx-lab (THE_PLAN §4.5) : /fx-lab.php?play=m04|m05|m06|m07&seed=1&quality=haute&data=demo&t=2.4&freeze=1
+ *
+ * Deux modes :
+ * - déterministe (freeze, t > 0, ou saut à une étiquette) : toutes les données des fixtures sont données à
+ *   la construction ; la timeline est placée à l'instant voulu (seek, rappels compris) et le monde est figé
+ *   au même instant (même rotation de la galaxie) : une capture par étiquette, reproductible ;
+ * - joué (par défaut) : la séquence est construite comme en vrai, sans les données du serveur, et les
+ *   événements sont simulés sur le bus avec un rythme réaliste (progression de l'envoi, retrieval après
+ *   0,9 s, morceaux de réponse toutes les 50 ms, fermeture du panneau). C'est le chemin du régisseur.
+ */
+import { loadFixtures } from '../lab/presets.js';
+import { emit } from '../bridge/events.js';
+import { createRun } from './director.js';
+import { gsap } from './gsap.js';
+import { retireObjects } from './helpers.js';
+import { SEQUENCES } from './index.js';
+import { chooseVariant } from './timing.js';
+
+/** @type {{run: ReturnType<typeof createRun>} | null} */
+let active = null;
+/** Données de galaxie de référence (rétablies avant chaque séquence : M4 y ajoute des étoiles). */
+let base = null;
+
+/** @param {object | null} data */
+export function setLabBase(data) {
+  base = data;
+}
+
+/** Arrête la séquence du banc d'essai (démontage de fx-lab). */
+export function stopLabSequence() {
+  active?.run.stop({ reset: 'hard' });
+  active = null;
+}
+
+/**
+ * Étiquettes d'une séquence avec leurs instants (construction à blanc, déterministe).
+ * @param {import('../world/World.js').World} world
+ * @param {string} id
+ */
+export async function labelsOf(world, id) {
+  const sequence = SEQUENCES[id];
+  if (!sequence) return null;
+  const fixtures = await loadFixtures(/** @type {any} */ (sequence.meta.fixtures));
+  const { run, tl } = await build(world, id, fixtures, { deterministic: true, root: null, at: 0 });
+  const labels = { ...tl.labels, end: tl.duration() };
+  run.stop({ reset: 'hard' });
+  if (base) world.galaxy.setData(base);
+  return labels;
+}
+
+/**
+ * Joue (ou fige) une séquence avec les fixtures.
+ * @param {import('../world/World.js').World} world
+ * @param {string} id
+ * @param {{t?: number, freeze?: boolean, label?: string | null, root?: HTMLElement | null}} [options]
+ * @returns {Promise<{tl: gsap.core.Timeline, time: number, run: ReturnType<typeof createRun>}>}
+ */
+export async function runLabSequence(world, id, { t = 0, freeze = false, label = null, root = null } = {}) {
+  const sequence = SEQUENCES[id];
+  if (!sequence) throw new Error(`Séquence inconnue : ${id}`);
+  stopLabSequence();
+  retireObjects(world, { soft: false });
+  if (base) world.galaxy.setData(base);
+  const deterministic = freeze || t > 0 || label !== null;
+
+  const fixtures = await loadFixtures(/** @type {any} */ (sequence.meta.fixtures));
+  // Instant de départ : connu avant la construction pour un saut à une t donnée ; pour une étiquette, on
+  // construit d'abord à blanc pour lire son instant.
+  let time = t;
+  if (label !== null) {
+    const probe = await build(world, id, fixtures, { deterministic: true, root, at: 0 });
+    time = probe.tl.labels[label] ?? 0;
+    probe.run.stop({ reset: 'hard' });
+    if (base) world.galaxy.setData(base);
+  }
+  const { run, tl } = await build(world, id, fixtures, { deterministic, root, at: time });
+  active = { run };
+  if (deterministic) {
+    tl.seek(time, false);
+    // Glyphes des étiquettes prêts avant l'image figée. Délai borné : Labels.whenReady() ne se résout pas
+    // quand une étiquette réutilisée garde le même texte (troika ne resynchronise pas), voir le rapport.
+    if (id === 'm05' && time >= (tl.labels.shock ?? Infinity)) {
+      await Promise.race([world.labels.whenReady(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+    }
+    if (freeze) world.freezeAt(time);
+    else {
+      world.resume();
+      run.ctx.started = true;
+      tl.play();
+    }
+  } else {
+    world.resume();
+    run.ctx.started = true;
+    tl.play();
+    simulate(run, id, fixtures);
+  }
+  return { tl, time, run };
+}
+
+/**
+ * @param {import('../world/World.js').World} world
+ * @param {string} id
+ * @param {any} fixtures
+ * @param {{deterministic: boolean, root: HTMLElement | null, at: number}} options
+ */
+async function build(world, id, fixtures, { deterministic, root, at }) {
+  const sequence = SEQUENCES[id];
+  // Le monde est posé à l'instant de départ (rotation de la galaxie) avant que la séquence lise les positions.
+  world.loop.setTime(at);
+  world.cameraRig.goTo(sequence.meta.station, { immediate: true });
+  setupBefore(world, id, fixtures);
+  world.renderFrame(0);
+  const variant = chooseVariant({
+    reduced: world.reducedMotion,
+    width: window.innerWidth,
+    quality: world.quality,
+  });
+  const data = await labData(id, fixtures, { deterministic });
+  const run = createRun({ id, world, data, variant, lab: true, root, silent: () => deterministic });
+  const { timeline: tl } = await run.build();
+  if (!tl) throw new Error(`Séquence ${id} non construite`);
+  return { run, tl };
+}
+
+/**
+ * État du monde avant la séquence (M6 : la question vient d'être posée, son top est allumé).
+ * @param {import('../world/World.js').World} world
+ * @param {string} id
+ * @param {any} fixtures
+ */
+function setupBefore(world, id, fixtures) {
+  if (id !== 'm06' || !fixtures.retrieval) return;
+  const { galaxy } = world;
+  galaxy.setRetrieval(fixtures.retrieval);
+  galaxy.field = 1;
+  galaxy.ignite = fixtures.retrieval.top.length;
+}
+
+/**
+ * Données de la séquence. Mode joué : seulement ce que l'interface donne au déclenchement.
+ * @param {string} id
+ * @param {any} fixtures
+ * @param {{deterministic: boolean}} options
+ */
+async function labData(id, fixtures, { deterministic }) {
+  switch (id) {
+    case 'm04': {
+      const { ingest } = fixtures;
+      return deterministic ? { type: ingest.document.type, ingest } : { type: ingest.document.type };
+    }
+    case 'm05': {
+      const { retrieval } = fixtures;
+      return deterministic ? { question: retrieval.question, retrieval } : { question: retrieval.question };
+    }
+    case 'm06': {
+      const entry = fixtures.retrieval.top[0];
+      const { default: url } = await import('../lab/fixtures/demo-source.pdf?url');
+      // Même origine (build servi par Apache) : URL directe ; sinon (serveur Vite en dev) : octets.
+      const file =
+        new URL(url, location.href).origin === location.origin
+          ? { fileUrl: url }
+          : { data: await (await fetch(url)).arrayBuffer() };
+      return { chunkId: entry.chunk_id, entry, file, hold: deterministic ? 1.5 : undefined };
+    }
+    case 'm07':
+      return { retrieval: fixtures.notfound.retrieval, notfound: fixtures.notfound.notfound };
+    default:
+      return {};
+  }
+}
+
+/** Réponse d'exemple (inventée, liée aux fixtures) découpée en morceaux comme un flux réel. */
+const DEMO_ANSWER =
+  "D'après le contrat de maintenance, le technicien intervient dans un délai de quatre heures ouvrées " +
+  "après l'appel au support [1]. Si la panne ne peut pas être réparée sur place, une imprimante de prêt " +
+  'est installée sous deux jours ouvrés [2].';
+
+/**
+ * Événements simulés du serveur et de l'interface (mode joué).
+ * @param {ReturnType<typeof createRun>} run
+ * @param {string} id
+ * @param {any} fixtures
+ */
+function simulate(run, id, fixtures) {
+  const at = (seconds, fn) => run.ctx.track(gsap.delayedCall(seconds, fn));
+  if (id === 'm04') {
+    const total = 1_800_000;
+    for (let i = 1; i <= 12; i++) {
+      at(0.35 + i * 0.1, () => emit('upload-progress', { loaded: Math.round((total * i) / 12), total }));
+    }
+    at(2.6, () => emit('ingested', fixtures.ingest));
+  } else if (id === 'm05') {
+    const { retrieval } = fixtures;
+    at(0.9, () => emit('retrieval', retrieval));
+    const chunks = DEMO_ANSWER.match(/.{1,6}/gs) ?? [];
+    const start = 2.4;
+    chunks.forEach((t, i) => at(start + i * 0.05, () => emit('token', { t })));
+    at(start + chunks.length * 0.05 + 0.2, () =>
+      emit('answer-done', { status: 'answered', answer: DEMO_ANSWER, sources: retrieval.top.slice(0, 5) }),
+    );
+  } else if (id === 'm06') {
+    at(3.4, () => run.ctx.controls.close?.());
+  }
+}
