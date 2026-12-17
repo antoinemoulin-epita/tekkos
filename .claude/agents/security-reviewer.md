@@ -23,7 +23,7 @@ Uniquement pour lire : `git diff`, `git log`, `git show`, `git ls-files`, `php -
 9. **Erreurs** : aucun message technique affiché ; `APP_DEBUG=false` en production ; pas de `display_errors`.
 10. **Secrets** : aucune clé, aucun mot de passe, aucun `.env` dans le dépôt ni dans l'historique récent (`git log -p` ciblé).
 11. **Fonctions dangereuses** : `eval`, `exec`, `shell_exec`, `system`, `passthru`, `proc_open`, `unserialize` sur entrée utilisateur, `include` variable.
-12. **Front** : jeton CSRF envoyé par htmx et fetch ; configuration htmx (`allowEval: false`, `selfRequestsOnly: true`) ; PDF.js avec `isEvalSupported: false`.
+12. **Front** : jeton CSRF envoyé par htmx et fetch ; configuration htmx (`allowEval: false`, `selfRequestsOnly: true`) ; PDF.js 6 avec `useWasm: false` (l'option `isEvalSupported` n'existe plus) et un worker servi par notre domaine.
 
 ## Format du rendu
 Un tableau trié par gravité (critique, haute, moyenne, basse) : identifiant, fichier:ligne, constat, scénario d'attaque concret (qui fait quoi, ce qu'il obtient), correction proposée en une ou deux lignes, propriétaire (A, B ou C). Puis : ce qui a été vérifié sans problème, et ce qui n'a pas pu l'être. Pas de constat sans scénario d'attaque plausible.
