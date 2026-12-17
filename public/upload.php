@@ -54,6 +54,9 @@ if ($wait > 0) {
     header('Retry-After: ' . $wait);
     json_error('trop_de_depots', 429);
 }
+if (!concurrency_slot('upload', $userId)) {
+    json_error('depot_en_cours', 429);
+}
 
 try {
     $stored = doc_ingest_upload($userId, $_FILES['file'] ?? null, $title['value'], $description['value']);

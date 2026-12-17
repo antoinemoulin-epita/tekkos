@@ -87,15 +87,17 @@ describe('M8 : voix du prisme', () => {
     expect(splitForSpeech(long).every((p) => p.text.length <= UTTERANCE_MAX)).toBe(true);
   });
 
-  it('choisit une voix française', () => {
+  it('choisit une voix française du système, jamais une voix en ligne', () => {
     const voices = [
-      { lang: 'en-US' },
+      { lang: 'en-US', localService: true },
       { lang: 'fr-CA', localService: true },
       { lang: 'fr_FR', localService: false },
     ];
-    expect(pickVoice(voices)?.lang).toBe('fr_FR');
-    expect(pickVoice([{ lang: 'fr-BE' }])?.lang).toBe('fr-BE');
-    expect(pickVoice([{ lang: 'de-DE' }])).toBeNull();
+    expect(pickVoice(voices)?.lang).toBe('fr-CA');
+    expect(pickVoice([...voices, { lang: 'fr-FR', localService: true }])?.lang).toBe('fr-FR');
+    expect(pickVoice([{ lang: 'fr-BE' }])).toBeNull();
+    expect(pickVoice([{ lang: 'fr-FR', localService: false }])).toBeNull();
+    expect(pickVoice([{ lang: 'de-DE', localService: true }])).toBeNull();
   });
 
   it('émet speak, speak-word (position dans le texte entier) et speak-end ; Arrêter interrompt', () => {

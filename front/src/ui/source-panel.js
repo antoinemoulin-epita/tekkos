@@ -90,8 +90,9 @@ export function buildSourceContent(source, { partial = false } = {}) {
     );
   }
   const documentId = Number(source.document_id);
+  // Lien local seulement : « //hote » ou « /\\hote » pointeraient vers un autre domaine (constat S15).
   const href =
-    typeof source.file_url === 'string' && source.file_url.startsWith('/') ? source.file_url : null;
+    typeof source.file_url === 'string' && /^\/(?![/\\])/.test(source.file_url) ? source.file_url : null;
   if (href || Number.isInteger(documentId)) {
     const link = el('a', {
       className: 'btn min-h-11 w-full sm:w-auto',

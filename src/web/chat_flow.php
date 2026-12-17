@@ -95,6 +95,23 @@ function chat_mime_by_document(array $documents): array
  *
  * @param array<int, string> $mimeByDocument
  */
+/**
+ * Champs relayés au navigateur (CONTRACTS §5) : liste blanche, pour qu'un champ de mise au point ajouté par C
+ * (prompt, erreur brute du fournisseur) ne parte jamais dans le flux (relecture sécurité, constat S16).
+ */
+const CHAT_SOURCE_FIELDS = ['n', 'chunk_id', 'document_id', 'title', 'mime_type', 'type', 'position', 'excerpt', 'distance'];
+const CHAT_RETRIEVAL_FIELDS = ['k', 'threshold', 'best_distance', 'top', 'field'];
+const CHAT_DONE_FIELDS = [
+    'status', 'question_id', 'answer', 'ai_available', 'sources', 'best_distance', 'threshold',
+    'model', 'provider', 'tokens_in', 'tokens_out', 'cost', 'credits_left', 'latency_ms',
+];
+
+/** Garde seulement les clés listées de $data. */
+function chat_pick(array $data, array $keys): array
+{
+    return array_intersect_key($data, array_flip($keys));
+}
+
 function chat_with_types(array $items, array $mimeByDocument): array
 {
     $out = [];
@@ -107,7 +124,7 @@ function chat_with_types(array $items, array $mimeByDocument): array
             : ($mimeByDocument[(int) ($item['document_id'] ?? 0)] ?? '');
         $item['mime_type'] = $mime !== '' ? $mime : null;
         $item['type'] = doc_type($mime);
-        $out[] = $item;
+        $out[] = chat_pick($item, CHAT_SOURCE_FIELDS);
     }
 
     return $out;
@@ -118,7 +135,7 @@ function chat_retrieval_event(array $retrieval, array $mimeByDocument): array
 {
     $retrieval['top'] = chat_with_types(is_array($retrieval['top'] ?? null) ? $retrieval['top'] : [], $mimeByDocument);
 
-    return $retrieval;
+    return chat_pick($retrieval, CHAT_RETRIEVAL_FIELDS);
 }
 
 /**
@@ -154,7 +171,7 @@ function chat_done_event(array $result, array $mimeByDocument, bool $aiAvailable
     $result['sources'] = chat_with_types(is_array($result['sources'] ?? null) ? $result['sources'] : [], $mimeByDocument);
     $result['ai_available'] = $aiAvailable && ($result['ai_available'] ?? true) !== false;
 
-    return $result;
+    return chat_pick($result, CHAT_DONE_FIELDS);
 }
 
 /** Données de l'événement incident (bascule de fournisseur), limitées aux trois champs du contrat. */

@@ -89,10 +89,12 @@ export function pickVoice(voices) {
     String(lang ?? '')
       .replace('_', '-')
       .toLowerCase();
-  const exact = list.filter((v) => norm(v.lang) === 'fr-fr');
-  const french = exact.length ? exact : list.filter((v) => norm(v.lang).startsWith('fr'));
-  if (!french.length) return null;
-  return french.find((v) => v.localService) ?? french[0];
+  // Seulement une voix du système : une voix « en ligne » enverrait le texte (tiré de documents
+  // confidentiels) à un service tiers (relecture sécurité, constat S14). Sans voix locale, pas de bouton.
+  const local = list.filter((v) => v.localService === true);
+  return (
+    local.find((v) => norm(v.lang) === 'fr-fr') ?? local.find((v) => norm(v.lang).startsWith('fr')) ?? null
+  );
 }
 
 /**

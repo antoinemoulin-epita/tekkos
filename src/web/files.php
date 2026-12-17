@@ -72,7 +72,8 @@ function file_send(array $file): never
     header('Content-Length: ' . (string) filesize($path));
     header('Content-Disposition: ' . file_content_disposition((string) $file['download_name']));
     header('X-Content-Type-Options: nosniff');
-    header('Cache-Control: private, max-age=0, must-revalidate');
+    // no-store : aucune copie du document sur le disque d'un poste partagé (constat S17).
+    header('Cache-Control: private, no-store');
     header('Content-Security-Policy: ' . file_csp($type), true);
     header('Accept-Ranges: none');
     readfile($path);

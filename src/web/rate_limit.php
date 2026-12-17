@@ -260,3 +260,35 @@ function pad_response_time(float $start, int $minMs): void
         usleep($remaining);
     }
 }
+
+/**
+ * Place parmi $slots requêtes simultanées d'un utilisateur pour une action longue (question, dépôt).
+ * Sans cette borne, quelques comptes pourraient occuper tous les processus Apache avec des requêtes
+ * qui attendent le fournisseur d'IA (relecture sécurité, constat S13). Deux places laissent passer
+ * une nouvelle question pendant que le serveur termine celle que l'utilisateur vient d'annuler.
+ * Le verrou (flock non bloquant) est gardé jusqu'à la fin de la requête ; si le dossier n'est pas
+ * accessible en écriture, on laisse passer (même choix que le limiteur).
+ */
+function concurrency_slot(string $name, int $userId, int $slots = 2): bool
+{
+    static $held = [];
+    $dir = dirname(rate_limit_dir()) . '/locks';
+    if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) { // @ : course possible entre deux requêtes
+        error_log('[tekkos] dossier des verrous inaccessible : ' . $dir);
+        return true;
+    }
+    for ($slot = 0; $slot < $slots; $slot++) {
+        $handle = fopen($dir . '/' . $name . '-' . $userId . '-' . $slot . '.lock', 'c');
+        if ($handle === false) {
+            return true;
+        }
+        if (flock($handle, LOCK_EX | LOCK_NB)) {
+            $held[] = $handle; // libéré par PHP à la fin de la requête
+            return true;
+        }
+        fclose($handle);
+    }
+
+    return false;
+}
+

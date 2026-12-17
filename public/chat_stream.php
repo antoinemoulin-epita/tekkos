@@ -49,6 +49,9 @@ if ($wait > 0) {
     header('Retry-After: ' . $wait);
     json_error('trop_de_questions', 429);
 }
+if (!concurrency_slot('chat', $userId)) {
+    json_error('requete_en_cours', 429);
+}
 
 // En-têtes SSE, session libérée (session_write_close), tampons vidés : à partir d'ici, tout part en événements.
 sse_open();
