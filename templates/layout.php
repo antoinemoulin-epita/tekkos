@@ -9,7 +9,7 @@
  *   sont donc dedans, pour que l'état connecté et le lien actif suivent la page.
  *
  * Variables : $title, $page (data-page), $content (HTML déjà échappé du gabarit de page),
- * $viewer (utilisateur connecté ou null), $noHistory (page sensible, hors de l'historique htmx).
+ * $viewer (utilisateur connecté ou null, aussi exposé au JS par data-auth), $noHistory (page sensible, hors de l'historique htmx).
  *
  * @var string $title
  * @var string $page
@@ -52,7 +52,7 @@ $fullTitle = $title === 'Tekkos' ? 'Tekkos' : $title . ' · Tekkos';
 <body hx-boost="true" hx-target="#page" hx-select="#page" hx-swap="outerHTML" class="min-h-dvh bg-void text-ink antialiased">
     <canvas id="world" aria-hidden="true"></canvas>
     <div id="app" hx-history-elt>
-        <div id="page" data-page="<?= e($page) ?>" data-csrf="<?= e($csrf) ?>"<?= $noHistory ? ' hx-history="false"' : '' ?> class="flex min-h-dvh flex-col">
+        <div id="page" data-page="<?= e($page) ?>" data-csrf="<?= e($csrf) ?>" data-auth="<?= $viewer !== null ? '1' : '0' ?>"<?= $noHistory ? ' hx-history="false"' : '' ?> class="flex min-h-dvh flex-col">
             <a class="skip-link" href="#content">Aller au contenu</a>
 
             <?= partial('header', ['viewer' => $viewer, 'page' => $page]) ?>

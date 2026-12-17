@@ -271,7 +271,7 @@ Tous exigent une session ; ceux qui modifient exigent le jeton CSRF (champ `_csr
 | Point d'entrée | Méthode | Entrée | Sortie | Appelle |
 |---|---|---|---|---|
 | `/upload.php` | POST multipart | `file`, `title`, `description` | 201 `{document: {id, title, type, created_at}, chunk_count, chunks: [{chunk_id, position}]}` ; 422 `{error, message}` | B : `handle_upload`, `ingest_document`, `list_chunk_refs` |
-| `/galaxy_data.php` | GET | | `{version, layout: "constellations"\|"semantic", documents: [{id, title, type}], stars: [{chunk_id, document_id, position, x?, y?, z?}]}` | B : `list_documents`, `list_chunk_refs`, `get_chunk_coords` |
+| `/galaxy_data.php` | GET | | `{version, layout: "constellations"\|"semantic", stars_available, documents: [{id, title, type}], stars: [{chunk_id, document_id, position, x?, y?, z?}]}` ; 401 JSON sans session ; `stars_available` vaut false tant que `list_chunk_refs()` manque | B : `list_documents`, `list_chunk_refs`, `get_chunk_coords` |
 | `/chat.php` | POST | `question` | page HTML (repli sans JS) | C : `chat_answer` |
 | `/chat_stream.php` | POST | `question` | `text/event-stream` (section 5) | C : `chat_answer` |
 | `/source.php?chunk=ID` | GET | | `{chunk_id, document_id, title, type, position, text, file_url}` | B : `get_chunk` |
@@ -389,3 +389,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 |---|---|---|
 | 17/12/2026 | A | Version 1 : fonctions existantes de B relevées, propositions R-B-01 à R-B-10 et C-01 à C-07 |
 | 17/12/2026 | A | Corrections issues de la comparaison avec le code de B (`docs/architecture/ECARTS-CODE.md`, partie 4) : `embed()` ajoutée en 2.1 ; erreurs de `ingest_document()` et `search_question()` complétées ; R-B-08 : `password_changed_at` et index uniques sur les jetons ; C-01 : origine de `mime_type` (nouvelle demande R-B-11) ; C-03 : valeur de `logs.ip` en ligne de commande ; §9 : A n'écrit jamais `users.credits`. Nouvelles demandes : R-B-11 à R-B-13 (B), C-08 à C-10 (C), voir `docs/requests/INDEX.md` |
+| 17/12/2026 | A | §4 : `/galaxy_data.php` renvoie aussi `stars_available` et répond 401 en JSON sans session |
