@@ -14,7 +14,7 @@ Vérifier toute API de three, postprocessing, troika-three-text ou pdfjs-dist av
 - **Un seul** `WebGLRenderer` (créé par `World.js`), **une seule** boucle : `gsap.ticker`. Aucun objet ne lance son propre `requestAnimationFrame`.
 - Gestion des couleurs : sortie sRGB ; les couleurs de la palette sont des valeurs sRGB passées à `Color` (three gère la conversion). Le tone mapping se règle selon la documentation de postprocessing (en général dans le composer, pas sur le renderer) : vérifier.
 - DPR plafonné par niveau : 2 (ultra), 1,5 (haute), 1 (basse).
-- Transmission (verre) : **uniquement** sur le prisme ; désactivée en basse (verre simulé par reflets).
+- Pas de matériau en transmission (verre) : le prisme est un prisme de lumière en particules fines (décision du 17/12/2026, le verre rendait comme un bloc opaque). Tout le monde suit la même facture : particules de 1 à 2,5 px, nettes, mélange additif, silhouette née de la densité.
 - Pause quand l'onglet est caché (`visibilitychange`) ; gestion de `webglcontextlost` et `webglcontextrestored`.
 - Compiler les shaders avant la première séquence (`renderer.compile(scene, camera)`), pour éviter une saccade au premier effet.
 
@@ -41,7 +41,7 @@ Vérifier toute API de three, postprocessing, troika-three-text ou pdfjs-dist av
 - Tirages aléatoires via `rng.js` (semé par `?seed=`), pour que fx-lab et les captures soient reproductibles.
 
 ## Qualité et budgets
-- Chaque objet sait se dégrader (`setQuality`) : nombre de particules, post-traitement, transmission, étiquettes.
+- Chaque objet sait se dégrader (`setQuality`) : nombre de particules, post-traitement, interaction du pointeur, étiquettes.
 - Budgets : THE_PLAN §4.8. Mesurer avec `renderer.info` et stats-gl (`?debug`).
 - Tester chaque changement dans fx-lab aux niveaux ultra, haute et basse, et vérifier que la page fonctionne en repli (sans monde).
 
