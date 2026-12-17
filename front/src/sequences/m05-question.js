@@ -35,7 +35,6 @@ import {
   bezierPoint,
   cameraTween,
   capturePose,
-  holdCamera,
   isNotFound,
   probeRestPoint,
   questionPose,
@@ -118,7 +117,7 @@ export function build(ctx) {
   tl.call(
     () => {
       prism.setState('thinking');
-      if (camera || snapCamera) holdCamera(rig);
+      if (camera || snapCamera) rig.stop();
       if (snapCamera) applyPose(rig, startPose, wide, 1);
       if (variant.reduced) {
         probe.showAt(rest);
@@ -387,8 +386,6 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
   if (!variant.reduced) {
     const prismPoint = new Vector3();
     const from = new Vector3();
-    const ctrl = new Vector3();
-    const flight = { k: 0 };
     if (k > 0) {
       tl.fromTo(
         threads,
@@ -402,8 +399,9 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
       () => {
         world.prism.object3d.getWorldPosition(prismPoint);
         from.copy(probe.center);
-        arcControl(from, prismPoint, 0.2, ctrl);
         capsule.show(from, 0);
+        // Trajet porté par la capsule : `travel` la place sur l'arc et l'oriente selon la tangente.
+        capsule.setPath(from, prismPoint, { arc: 0.2 });
         capsule.scale = 0.2;
         capsule.opacity = 0;
         capsule.glow = 1;
@@ -419,15 +417,9 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
     );
     tl.to(capsule, { glow: 0.6, duration: d.capsuleShow + 0.2, ease: 'power1.out' }, showAt);
     tl.fromTo(
-      flight,
-      { k: 0 },
-      {
-        k: 1,
-        duration: d.capsuleMove,
-        ease: 'power2.inOut',
-        immediateRender: false,
-        onUpdate: () => bezierPoint(capsule.position, from, ctrl, prismPoint, flight.k),
-      },
+      capsule,
+      { travel: 0 },
+      { travel: 1, duration: d.capsuleMove, ease: 'power2.inOut', immediateRender: false },
       showAt + d.capsuleShow * 0.5,
     );
     // Absorption : un seul éclat (≤ 3 flashs par seconde avec l'impulsion du prisme qui suit).

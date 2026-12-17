@@ -1,5 +1,5 @@
 /**
- * Captures des séquences M1 à M7 dans fx-lab (THE_PLAN §6, .claude/rules/tests.md) : une capture par
+ * Captures des séquences M1 à M10 dans fx-lab (THE_PLAN §6, .claude/rules/tests.md) : une capture par
  * étiquette, monde figé, données d'exemple, graine 1, niveau haute.
  *
  * Projet Playwright « gpu » seulement (Chromium avec accélération matérielle) : les références sont
@@ -12,7 +12,7 @@
  */
 import { test, expect } from '@playwright/test';
 
-const SEQUENCES = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07'];
+const SEQUENCES = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08', 'm09', 'm10'];
 const OFFSET = 0.3;
 /** Réponses 4xx et 501 voulues ailleurs : aucune ici, la page fx-lab n'appelle aucun point d'entrée. */
 const TOLERATED = [];
@@ -154,4 +154,44 @@ test('mesure au niveau haute pendant l’onde de m05 (appels de dessin, temps d�
   });
   console.log(testInfo.annotations.at(-1)?.description);
   expect(maxCalls).toBeLessThanOrEqual(60);
+});
+
+test('m09 joué : incident simulé puis tokens du secours, bandeau puis pastille, prisme recomposé', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openLab(page, 'play=m09&seed=1&quality=haute&data=demo');
+  const banner = page.locator('[data-incident="failover"]');
+  await expect(banner).toHaveText('Fournisseur principal indisponible, bascule vers le secours.');
+  await expect(banner).toHaveAttribute('role', 'status');
+  // Tokens à 2,6 s : la pastille remplace le bandeau, la recomposition dure 1,2 s.
+  await expect(page.locator('[data-incident="backup"]')).toHaveText('Secours : Mistral', { timeout: 8000 });
+  await page.waitForTimeout(1600);
+  const info = await page.evaluate(() => window.__tekkos.info());
+  expect(info.prism).toBe('answer');
+  // Relance au milieu (window.__tekkos.play, sans bandeau) : état stable, aucune exception, prisme recomposé.
+  await page.evaluate(() => window.__tekkos.play('m09'));
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.__tekkos.play('m09'));
+  await page.waitForFunction(() => window.__tekkos.info().prism === 'answer', null, { timeout: 10_000 });
+});
+
+test('mouvement réduit : m09 et m10 en fondus courts, mêmes étapes', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openLab(page, 'play=m10&seed=1&quality=haute&data=demo&t=0&freeze=1');
+  const finale = await page.evaluate(() => window.__tekkos.labels('m10'));
+  // Pas de migration : le logo apparaît en 0,4 s et tient 2 s.
+  expect(finale.logo).toBeLessThanOrEqual(0.4);
+  expect(finale.retour - finale.logo).toBeCloseTo(2, 3);
+  const panne = await page.evaluate(() => window.__tekkos.labels('m09'));
+  expect(panne.alerte).toBeLessThanOrEqual(0.2);
+  await openLab(
+    page,
+    `play=m09&seed=1&quality=haute&data=demo&t=${(panne.alerte + 0.3).toFixed(3)}&freeze=1`,
+  );
+  await expect(page).toHaveScreenshot('m09-reduit.png', {
+    maxDiffPixelRatio: 0.03,
+    mask: [page.locator('[data-lab-status]')],
+  });
 });

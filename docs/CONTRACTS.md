@@ -346,8 +346,14 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | `tekkos:error` | tous | `ui/toasts.js`, séquences (abandon propre) | `{code, message, source}` |
 | `tekkos:source-open` | `ui/citations.js`, clic sur une étoile | `m06` | `{chunk_id}` |
 | `tekkos:source-close` | interface (Échap) | `m06` | `{}` |
-| `tekkos:speak` | bouton Écouter | `m08` | `{text}` |
-| `tekkos:finale` | bouton Finale | `m10` | `{}` |
+| `tekkos:speak` | `ui/voice.js` (bouton Écouter) | `m08` | `{text, rate}` : texte lu, sans marqueurs `[n]` |
+| `tekkos:speak-word` | `ui/voice.js` (événement `boundary`) | `m08` | `{charIndex}` : position du mot dans le texte lu |
+| `tekkos:speak-end` | `ui/voice.js` | `m08` | `{reason}` : `end`, `stopped` ou `error` |
+| `tekkos:finale` | `ui/map.js` (bouton Finale) | `m10` | `{}` |
+| `tekkos:map-filter` | `ui/map.js` | `sequences/map-page.js` | `{types, query, ids}` : types visibles (`null` : tous), recherche, documents affichés dans la liste |
+| `tekkos:map-focus` | `ui/map.js` (Centrer, clic sur un document) | `sequences/map-page.js` | `{document_id}` |
+| `tekkos:map-ready` | `sequences/map-page.js` | `ui/map.js` | `{ready}` : carte 3D prête (Finale et Centrer affichés) ou retirée |
+| `tekkos:map-star` | `sequences/map-page.js` (clic sur une étoile) | `ui/map.js` | `{chunk_id, document_id}` |
 | `tekkos:sound` | séquences | `audio/sound.js` (ignoré si le son est coupé) | `{name, volume?, rate?}` : `name` parmi `ambient`, `probe`, `shock`, `ignite`, `dissolve`, `shatter`, `recompose` (`front/src/audio/sprite.json`) ; `volume` 0 à 1, `rate` 0,5 à 2 |
 
 ---
@@ -422,3 +428,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | §6 (fichier partagé) : nouvel événement `tekkos:sound {name, volume?, rate?}`, émis par les séquences et joué par `audio/sound.js` |
 | 17/12/2026 | A | Palier 4 (fichier partagé) : C-05 complété par `chaos_status()` [PROPOSÉ] ; §4 : format JSON et codes de `/admin/status.php` ; nouvelle page `/galaxy.php` (liste HTML de la carte, filtres GET `type[]` et `q`). Demande `2026-12-17-C-etat-panne-simulee.md` |
 | 17/12/2026 | A | §6 (fichier partagé) : nouvel événement `tekkos:world-progress {progress}`, émis pendant le chargement du monde pour le fil de l'ouverture (M1) |
+| 17/12/2026 | A | §6 : événements du palier 4 côté front (`speak-word`, `speak-end`, `map-filter`, `map-focus`, `map-ready`, `map-star`) ; `speak` porte aussi `rate` |

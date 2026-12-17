@@ -1,7 +1,9 @@
 /**
- * Séquences dans fx-lab (THE_PLAN §4.5) : /fx-lab.php?play=m01…m07&seed=1&quality=haute&data=demo&t=2.4&freeze=1
+ * Séquences dans fx-lab (THE_PLAN §4.5) : /fx-lab.php?play=m01…m10&seed=1&quality=haute&data=demo&t=2.4&freeze=1
  * (m01 : couche de l'ouverture, chargement simulé par le temps ; m02 : t simule le défilement de l'accueil,
- * 2 s par chapitre ; m03 : « vraies » étoiles = six documents des fixtures).
+ * 2 s par chapitre ; m03 : « vraies » étoiles = six documents des fixtures ; m08 : phrase d'exemple, sans
+ * voix réelle, battements à cadence estimée ; m09 : incident simulé puis tokens du secours, avec le bandeau
+ * HTML ; m10 : finale à la station de la carte, data=demo20k pour 20 000 étoiles).
  *
  * Deux modes :
  * - déterministe (freeze, t > 0, ou saut à une étiquette) : toutes les données des fixtures sont données à
@@ -15,12 +17,15 @@ import { loadFixtures } from '../lab/presets.js';
 import { emit } from '../bridge/events.js';
 import { createRun } from './director.js';
 import { gsap } from './gsap.js';
-import { retireObjects } from './helpers.js';
+import { questionPose, retireObjects, stationPose } from './helpers.js';
+import { mountIncident } from '../ui/incident.js';
+import { SAMPLE_SPEECH } from './m08-voix.js';
+import { SAMPLE_INCIDENT } from './m09-panne.js';
 import { sample } from './sample.js';
 import { SEQUENCES } from './index.js';
-import { chooseVariant } from './timing.js';
+import { chooseVariant, MOBILE_MAX_WIDTH } from './timing.js';
 
-/** @type {{run: ReturnType<typeof createRun>} | null} */
+/** @type {{run: ReturnType<typeof createRun>, unmount?: () => void} | null} */
 let active = null;
 /** Données de galaxie de référence (rétablies avant chaque séquence : M4 y ajoute des étoiles). */
 let base = null;
@@ -33,6 +38,7 @@ export function setLabBase(data) {
 /** Arrête la séquence du banc d'essai (démontage de fx-lab). */
 export function stopLabSequence() {
   active?.run.stop({ reset: 'hard' });
+  active?.unmount?.();
   active = null;
 }
 
@@ -78,13 +84,15 @@ export async function runLabSequence(world, id, { t = 0, freeze = false, label =
     if (base) world.galaxy.setData(base);
   }
   const { run, tl } = await build(world, id, fixtures, { deterministic, root, at: time });
-  active = { run };
+  active = { run, unmount: id === 'm09' ? mountLabIncident(root) : undefined };
   if (deterministic) {
     tl.seek(time, false);
-    // Glyphes des étiquettes prêts avant l'image figée. Délai borné : Labels.whenReady() ne se résout pas
-    // quand une étiquette réutilisée garde le même texte (troika ne resynchronise pas), voir le rapport.
-    if (id === 'm05' && time >= (tl.labels.shock ?? Infinity)) {
-      await Promise.race([world.labels.whenReady(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+    // Glyphes des étiquettes prêts avant l'image figée (whenReady se résout aussi pour un texte inchangé).
+    if (id === 'm05' && time >= (tl.labels.shock ?? Infinity)) await world.labels.whenReady();
+    // M9 : le bandeau HTML montre l'état de cet instant (bascule, puis pastille du secours).
+    if (id === 'm09') {
+      emit('incident', SAMPLE_INCIDENT);
+      if (time >= (tl.labels.recomposition ?? Infinity)) emit('token', { t: '' });
     }
     if (freeze) world.freezeAt(time);
     else {
@@ -138,6 +146,14 @@ function setupBefore(world, id, fixtures) {
   world.galaxy.object3d.scale.setScalar(1);
   // M3 : la galaxie de démonstration joue les étoiles d'exemple de l'accueil.
   sample.shown = id === 'm03';
+  // M8 : la voix suit une réponse ; la caméra est à la pose de la question laissée par M5.
+  if (id === 'm08') {
+    const wide = questionPose(
+      stationPose(world.cameraRig),
+      window.innerWidth <= MOBILE_MAX_WIDTH ? 2.3 : 1.9,
+    );
+    world.cameraRig.pose(wide.position, wide.target, { immediate: true, frameX: wide.frameX });
+  }
   if (id !== 'm06' || !fixtures.retrieval) return;
   const { galaxy } = world;
   galaxy.setRetrieval(fixtures.retrieval);
@@ -179,6 +195,12 @@ async function labData(id, fixtures, { deterministic }) {
     }
     case 'm07':
       return { retrieval: fixtures.notfound.retrieval, notfound: fixtures.notfound.notfound };
+    case 'm08':
+      return { text: SAMPLE_SPEECH, rate: 1 };
+    case 'm09':
+      return deterministic ? { incident: SAMPLE_INCIDENT, hold: 1.5 } : { incident: SAMPLE_INCIDENT };
+    case 'm10':
+      return {};
     default:
       return {};
   }
@@ -226,5 +248,29 @@ function simulate(run, id, fixtures) {
     );
   } else if (id === 'm06') {
     at(3.4, () => run.ctx.controls.close?.());
+  } else if (id === 'm09') {
+    // Le fournisseur principal a échoué ; le secours répond 2,6 s plus tard.
+    at(0, () => emit('incident', SAMPLE_INCIDENT));
+    const chunks = DEMO_ANSWER.match(/.{1,6}/gs) ?? [];
+    chunks.forEach((t, i) => at(2.6 + i * 0.05, () => emit('token', { t })));
   }
+}
+
+/**
+ * M9 dans fx-lab : zone de réponse d'exemple avec le bandeau de bascule (ui/incident.js).
+ * @param {HTMLElement | null} root
+ * @returns {(() => void) | undefined}
+ */
+function mountLabIncident(root) {
+  if (!root) return undefined;
+  const zone = document.createElement('section');
+  zone.setAttribute('data-chat-result', '');
+  zone.setAttribute('aria-label', 'Réponse (exemple)');
+  zone.className = 'lab-incident fixed bottom-4 left-4 z-10 grid max-w-md gap-2';
+  root.append(zone);
+  const unmount = mountIncident(zone);
+  return () => {
+    unmount();
+    zone.remove();
+  };
 }

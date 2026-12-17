@@ -11,9 +11,12 @@ import { initNav } from './ui/nav.js';
 import { initCopy } from './ui/copy.js';
 import { initSoundToggle } from './ui/sound-toggle.js';
 import { initOpening } from './ui/opening.js';
-// Contrôleurs de page (registerPage à l'import) : chat (flux, cadran, panneau de source) et documents (dépôt XHR).
+// Contrôleurs de page (registerPage à l'import) : chat (flux, cadran, panneau de source, voix, bascule),
+// documents (dépôt XHR), carte (filtres de la liste, liens avec la 3D) et statut IA (interrupteur de panne).
 import './ui/chat.js';
 import './ui/upload.js';
+import './ui/map.js';
+import './ui/ai-status.js';
 // Importé avant initPages() : enregistre aussi le contrôleur de la page fx-lab.
 import { startWorld } from './boot/world-loader.js';
 

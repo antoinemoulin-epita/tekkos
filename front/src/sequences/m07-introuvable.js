@@ -17,15 +17,7 @@
  * « answer ») ; meilleure distance et seuil affichés (HTML, et échos hors de l'anneau) ; crédits : HTML.
  */
 import { EASES, gsap } from './gsap.js';
-import {
-  applyPose,
-  cameraTween,
-  capturePose,
-  holdCamera,
-  probeRestPoint,
-  questionPose,
-  stationPose,
-} from './helpers.js';
+import { applyPose, cameraTween, capturePose, probeRestPoint, questionPose, stationPose } from './helpers.js';
 import { m07Timings } from './timing.js';
 
 export const meta = Object.freeze({
@@ -80,7 +72,7 @@ export function build(ctx) {
   tl.call(
     () => {
       probe.setWaiting(false);
-      if (moveCamera) holdCamera(rig);
+      if (moveCamera) rig.stop();
       if (moveCamera && variant.reduced) applyPose(rig, startPose, wide, 1);
       if (!continued) {
         probe.showAt(rest);

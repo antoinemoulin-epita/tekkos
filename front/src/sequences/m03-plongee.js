@@ -20,7 +20,7 @@
  */
 import { Vector3 } from 'three';
 import { gsap } from './gsap.js';
-import { addGate, bezierPoint, capturePose, holdCamera, stationPose } from './helpers.js';
+import { addGate, bezierPoint, capturePose, stationPose } from './helpers.js';
 import { EMPTY_SAMPLE, sample } from './sample.js';
 import { m03Timings, REAL_STARS_TIMEOUT_MS } from './timing.js';
 
@@ -100,7 +100,7 @@ export function build(ctx) {
 
   // --- vol : plongée vers le centre, sortie à la station du tableau de bord ---
   if (!variant.reduced) {
-    holdCamera(rig);
+    rig.stop();
     state.held = true;
     const from = capturePose(rig);
     const to = stationPose(rig, 'dashboard');

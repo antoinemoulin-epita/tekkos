@@ -21,7 +21,6 @@
  */
 import Lenis from 'lenis';
 import { gsap, ScrollTrigger } from './gsap.js';
-import { holdCamera } from './helpers.js';
 import { MOBILE_MAX_WIDTH, STORY_CHAPTERS, storyChapterEnd, storyPinLength, storyTime } from './timing.js';
 
 /** Vitesse du lissage de l'instant (par seconde). */
@@ -51,7 +50,7 @@ export function startStory({ world, root, timeline: tl }) {
   const hold = () => {
     if (held) return;
     held = true;
-    holdCamera(world.cameraRig);
+    world.cameraRig.stop();
   };
   /** @param {number} time */
   const setTime = (time) => {

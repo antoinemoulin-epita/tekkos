@@ -6,8 +6,9 @@
  *    page qui contient le passage, ou page typographiée pour DOCX et TXT) ;
  * 2. depliage : la page se déplie depuis l'étoile (0,7 s), à gauche du panneau HTML sur grand écran ;
  *    le bloom baisse pendant l'ouverture (texte net) ;
- * 3. surlignage : la page est à plat, le passage surligné ; la séquence attend la fermeture du panneau
- *    (bouton Fermer ou Échap, gérés par ui/source-panel.js, qui émet tekkos:source-close) ;
+ * 3. surlignage : la page est à plat, le passage s'allume (pdfPage.highlight de 0 à 1) ; la séquence
+ *    attend la fermeture du panneau (bouton Fermer ou Échap, gérés par ui/source-panel.js, qui émet
+ *    tekkos:source-close) ;
  * 4. retour : la page se replie, la caméra revient exactement à la pose d'avant le vol.
  *
  * Données : l'entrée du dernier `retrieval` (ou de `done`, ou de `notfound`) pour ce chunk_id : texte de
@@ -22,7 +23,7 @@
 import { Vector3 } from 'three';
 import { fileUrl } from '../ui/source-panel.js';
 import { EASES, gsap } from './gsap.js';
-import { addGate, cameraTween, capturePose, focusPose, holdCamera, typeOf, whenTrue } from './helpers.js';
+import { addGate, cameraTween, capturePose, focusPose, typeOf, whenTrue } from './helpers.js';
 import { m06Timings } from './timing.js';
 
 export const meta = Object.freeze({
@@ -130,7 +131,7 @@ export function build(ctx) {
         });
       }
       if (variant.reduced) rig.focusOn(star, { distance: FOCUS_DISTANCE, immediate: ctx.lab });
-      else holdCamera(rig);
+      else rig.stop();
     },
     undefined,
     L.vol,
@@ -139,6 +140,8 @@ export function build(ctx) {
 
   // --- depliage ---
   tl.addLabel('depliage', L.depliage);
+  // Page nue pendant le dépliage : le surlignage vient ensuite (étiquette « surlignage »).
+  tl.set(page, { highlight: 0 }, L.depliage);
   const depliage = addGate(tl, L.depliage, { isOpen: () => state.ready });
   if (!variant.reduced) {
     tl.fromTo(
@@ -164,6 +167,13 @@ export function build(ctx) {
 
   // --- surlignage ---
   tl.addLabel('surlignage', L.surlignage);
+  // Le passage s'allume une fois la page à plat (masque à part : la texture n'est pas redessinée).
+  tl.fromTo(
+    page,
+    { highlight: 0 },
+    { highlight: 1, duration: d.highlight, ease: 'power1.out', immediateRender: false },
+    L.surlignage,
+  );
   const closing = addGate(tl, L.retour, { isOpen: () => state.closed });
 
   // --- retour ---
@@ -184,6 +194,7 @@ export function build(ctx) {
   /** Arrêt brutal (nouvelle question, navigation) : page retirée, caméra rendue à sa pose. */
   ctx.controls.abandon = () => {
     page.reset();
+    page.highlight = 1;
     if (world.postfx?.composer) world.postfx.bloom = state.bloom;
     rig.position.copy(back.position);
     rig.target.copy(back.target);

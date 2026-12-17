@@ -1,6 +1,6 @@
 /**
  * Régisseur des séquences (THE_PLAN §3.4, §6) : relie les événements tekkos:* de l'interface aux
- * séquences M2 à M7, qui pilotent le monde par ses API publiques (M1, l'ouverture, se joue avant le monde :
+ * séquences M2 à M10, qui pilotent le monde par ses API publiques (M1, l'ouverture, se joue avant le monde :
  * ui/opening.js).
  *
  * Palier 3 :
@@ -19,6 +19,12 @@
  *   ou de largeur (gsap.matchMedia) ramènent un état stable ; aucune timeline ne survit à son arrêt ;
  * - les séquences ne retiennent jamais l'interface : l'HTML se met à jour seul, la 3D suit.
  *
+ * Palier 4 :
+ * - M8 (voix) sur tekkos:speak, M9 (panne) sur tekkos:incident, M10 (finale) sur tekkos:finale ; elles se
+ *   posent sur l'état laissé par la question (une question en cours saute d'abord à son état final) ;
+ * - carte (page « map ») : orbite libre et filtres côté monde (sequences/map-page.js) ; le mode carte est
+ *   gardé tant qu'on reste sur la carte (retireObjects avec keep: ['map']).
+ *
  * Liens citation et étoile (M5) : survol d'une puce [n] (tekkos:citation) : le fil n pulse et l'étoile
  * s'éclaire ; survol d'une étoile du top : la phrase citée et la source se surlignent ([data-star-hover]).
  */
@@ -27,6 +33,7 @@ import { getQuality } from '../boot/quality.js';
 import { gsap } from './gsap.js';
 import { isNotFound, retireObjects } from './helpers.js';
 import { SEQUENCES } from './index.js';
+import { chunkDocuments, startMapPage } from './map-page.js';
 import { syncFinalSources } from './m05-question.js';
 import { EMPTY_SAMPLE, sample } from './sample.js';
 import { startStory } from './story.js';
@@ -35,9 +42,12 @@ import { chooseVariant, MOBILE_MAX_WIDTH } from './timing.js';
 /** Objets à préparer (shaders compilés) en arrivant sur une page. */
 const PAGE_OBJECTS = Object.freeze({
   home: ['paper', 'probe', 'threads', 'capsule'],
-  chat: ['probe', 'threads', 'capsule', 'labels', 'thresholdRing'],
+  chat: ['probe', 'threads', 'capsule', 'labels', 'thresholdRing', 'fracture'],
   documents: ['paper'],
+  map: ['logoStars', 'mapLabels'],
 });
+/** Séquences qui se posent sur l'état laissé par la précédente (pas de remise à zéro de la galaxie). */
+const OVERLAYS = Object.freeze(['m08', 'm09', 'm10']);
 /** Actions de l'utilisateur qui terminent M3 (le vol est décoratif). */
 const INPUT_EVENTS = Object.freeze(['pointerdown', 'keydown', 'wheel', 'touchstart']);
 /** Durée de la mise en avant d'une étoile après le survol d'une citation. */
@@ -125,8 +135,9 @@ export function createRunContext({ world, variant, data, lab = false, root = nul
  * Lance une séquence : contexte, préparation éventuelle, timeline.
  * @param {{id: string, world: any, data: any, variant: any, lab?: boolean, root?: HTMLElement | null,
  *   report?: (name: string, detail: any) => void, silent?: () => boolean, keeps?: Array<() => void>,
- *   onEnd?: (reason: 'complete' | 'finished' | 'stopped') => void}} options
- *   onEnd : fin de l'exécution (timeline terminée, état final forcé, ou arrêt)
+ *   keep?: string[], onEnd?: (reason: 'complete' | 'finished' | 'stopped') => void}} options
+ *   onEnd : fin de l'exécution (timeline terminée, état final forcé, ou arrêt) ;
+ *   keep : objets laissés en place à l'arrêt (retireObjects ; 'map' sur la page carte)
  */
 export function createRun({
   id,
@@ -138,6 +149,7 @@ export function createRun({
   report,
   silent,
   keeps,
+  keep = [],
   onEnd,
 }) {
   const sequence = SEQUENCES[id];
@@ -192,7 +204,7 @@ export function createRun({
       tl?.kill();
       if (abandon) ctx.controls.abandon?.();
       dispose();
-      if (reset !== 'none') retireObjects(world, { soft: reset === 'soft' });
+      if (reset !== 'none') retireObjects(world, { soft: reset === 'soft', keep });
       onEnd?.('stopped');
     },
     /** Saute à la fin (état stable final) sans attendre les données manquantes, puis libère la timeline. */
@@ -230,6 +242,10 @@ export function createDirector(world) {
   const known = new Map();
   /** @type {any} */
   let lastRetrieval = null;
+  /** Passage vers document (galaxy_data.php), pour le clic sur une étoile de la carte. */
+  let chunkDocs = new Map();
+  /** @type {(() => void) | null} arrêt de la carte côté monde */
+  let stopMap = null;
   /** Point de dépôt du dernier glisser-déposer (pour placer la feuille de M4 sous le curseur). */
   let lastDrop = { x: 0, y: 0, at: -Infinity };
   /** @type {gsap.core.Tween | null} */
@@ -289,6 +305,9 @@ export function createDirector(world) {
     if (id === 'm06' && previous?.id === 'm06' && !previous.stopped && previous.ctx.state) {
       data = { ...data, back: previous.ctx.state.back, bloom: previous.ctx.state.bloom };
       previous.stop({ reset: 'none', abandon: false });
+    } else if (id === 'm10' && previous?.id === 'm10') {
+      // Finale relancée : les étoiles repartent d'où elles sont (pas de saut).
+      previous.stop({ reset: 'none', abandon: false });
     } else {
       previous?.stop({ reset: handoff ? 'none' : 'soft' });
     }
@@ -301,6 +320,7 @@ export function createDirector(world) {
       root: root(),
       report,
       keeps,
+      keep: page() === 'map' ? ['map'] : [],
       onEnd: (reason) => mark(id, reason),
     });
     current = run;
@@ -321,6 +341,17 @@ export function createDirector(world) {
   function finishCurrent() {
     if (!current || current.stopped) return;
     current.finish();
+  }
+
+  /**
+   * Séquence posée sur la précédente (M8, M9, M10) : une question en cours saute à son état final (une
+   * seule chose spectaculaire), sa galaxie allumée reste en place.
+   * @param {string} id
+   * @param {any} data
+   */
+  function playOver(id, data) {
+    if (current && !current.stopped && current.id === 'm05') finishCurrent();
+    return play(id, data, { handoff: OVERLAYS.includes(id) });
   }
 
   const offs = [
@@ -385,6 +416,18 @@ export function createDirector(world) {
       if (current && current.id !== 'm06') finishCurrent();
       play('m06', { chunkId: Number(chunkId), entry }, { handoff: true });
     }),
+    on('incident', (detail = {}) => {
+      if (page() !== 'chat') return;
+      playOver('m09', { incident: detail });
+    }),
+    on('speak', ({ text, rate } = {}) => {
+      if (typeof text !== 'string' || text === '') return;
+      playOver('m08', { text, rate, live: true });
+    }),
+    on('finale', () => {
+      if (page() !== 'map' || !world.mapMode) return;
+      playOver('m10', {});
+    }),
     on('source-close', () => {
       if (current?.id === 'm06' && !current.stopped) current.ctx.controls.close?.();
     }),
@@ -400,6 +443,8 @@ export function createDirector(world) {
       }
     }),
     on('navigate', ({ page: next, from } = {}) => {
+      stopMap?.();
+      stopMap = null;
       current?.stop({ reset: 'hard' });
       current = null;
       stopStory();
@@ -407,7 +452,7 @@ export function createDirector(world) {
       known.clear();
       lastRetrieval = null;
       clearHover();
-      retireObjects(world, { soft: false });
+      retireObjects(world, { soft: false, keep: next === 'map' ? ['map'] : [] });
       prepareFor(next);
       if (next === 'dashboard' && from === 'login') play('m03', {});
       else if (root()?.dataset.auth === '1' && sample.shown) {
@@ -416,9 +461,10 @@ export function createDirector(world) {
         sample.shown = false;
       }
     }),
-    on('galaxy', () => {
+    on('galaxy', (data) => {
       // Données réelles (ou galaxie vide de la déconnexion) : plus aucune étoile d'exemple.
       sample.shown = false;
+      chunkDocs = chunkDocuments(data);
     }),
   ];
 
@@ -436,6 +482,16 @@ export function createDirector(world) {
     const names = PAGE_OBJECTS[/** @type {keyof typeof PAGE_OBJECTS} */ (name ?? '')];
     if (names && canPlay()) world.prepare(names).catch(() => {});
     if (name === 'home') startHome();
+    if (name === 'map') startMap();
+  }
+
+  // --- M10 : carte (orbite libre, filtres, centrage), la finale est une séquence (m10) ---
+
+  function startMap() {
+    stopMap?.();
+    stopMap = null;
+    if (!canPlay() || page() !== 'map' || root()?.dataset.auth !== '1') return;
+    stopMap = startMapPage(world, { chunkDocs: () => chunkDocs });
   }
 
   // --- M2 : récit de l'accueil, piloté par le défilement ---
@@ -597,6 +653,9 @@ export function createDirector(world) {
     dispose() {
       current?.stop({ reset: 'none' });
       current = null;
+      stopMap?.();
+      stopMap = null;
+      if (world.mapMode && !world.disposed) world.exitMapMode();
       stopStory();
       flushKeeps();
       clearHover();

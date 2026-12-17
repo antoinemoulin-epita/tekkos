@@ -12,17 +12,20 @@
  * - erreurs : message humain ; bouton d'envoi désactivé pendant la réponse ; « Arrêter » annule.
  * Ctrl+Entrée (ou Cmd+Entrée) envoie la question, même pendant une réponse (qui est alors annulée).
  *
- * Ce fichier enregistre aussi le cadran (ui/dial.js) et le panneau de source (ui/source-panel.js) de la page.
+ * Ce fichier enregistre aussi le cadran (ui/dial.js), le panneau de source (ui/source-panel.js), le bouton
+ * « Écouter la réponse » (ui/voice.js, M8) et le bandeau de bascule de fournisseur (ui/incident.js, M9).
  */
 import { emit, on } from '../bridge/events.js';
 import { registerPage } from '../bridge/pages.js';
 import { cancelChat, streamChat } from '../bridge/sse.js';
 import { appendSegments, bindCitations, createCitationParser, segmentsToText } from './citations.js';
 import { mountDial } from './dial.js';
+import { mountIncident } from './incident.js';
 import { createTypeBadge, el, prefersReducedMotion } from './dom.js';
 import { formatCost, formatDistance, formatInteger, sourceType } from './format.js';
 import { NO_CREDIT_CODES } from './messages.js';
 import { mountSourcePanel } from './source-panel.js';
+import { mountVoice } from './voice.js';
 
 /** Durée maximale de l'affichage progressif d'une réponse reçue d'un bloc. */
 export const REVEAL_MAX_MS = 1500;
@@ -152,12 +155,14 @@ export function normalizeSources(list) {
 /**
  * Monte l'interface du chat dans #page.
  * @param {HTMLElement} root
- * @param {{stream?: typeof streamChat, cancel?: typeof cancelChat, reducedMotion?: () => boolean}} [deps]
+ * @param {{stream?: typeof streamChat, cancel?: typeof cancelChat, reducedMotion?: () => boolean,
+ *   onAnswered?: (input: {card: HTMLElement | null, text: string}) => void}} [deps] onAnswered : réponse
+ *   rédigée affichée en entier (bouton « Écouter la réponse », ui/voice.js)
  * @returns {() => void}
  */
 export function mountChat(
   root,
-  { stream = streamChat, cancel = cancelChat, reducedMotion = prefersReducedMotion } = {},
+  { stream = streamChat, cancel = cancelChat, reducedMotion = prefersReducedMotion, onAnswered } = {},
 ) {
   const form = root.querySelector('[data-chat-form]');
   const result = root.querySelector('[data-chat-result]');
@@ -174,7 +179,8 @@ export function mountChat(
 
   /**
    * @typedef {{id: number, question: string, sources: Map<number, any>, parser: ReturnType<typeof createCitationParser>,
-   *   answer: HTMLElement | null, liveBuffer: string, gotTokens: boolean, finished: boolean, revealTimer: any}} Run
+   *   answer: HTMLElement | null, liveBuffer: string, gotTokens: boolean, finished: boolean, revealTimer: any,
+   *   rawAnswer: string}} Run
    */
   /** @type {Run | null} */
   let run = null;
@@ -251,6 +257,9 @@ export function mountChat(
     feedLive(segmentsToText(segments));
     announce(run.liveBuffer);
     run.liveBuffer = '';
+    if (run.rawAnswer.trim() !== '') {
+      onAnswered?.({ card: run.answer?.closest('[data-status="answered"]') ?? null, text: run.rawAnswer });
+    }
   }
 
   /** @param {Array<any>} sources */
@@ -395,6 +404,7 @@ export function mountChat(
       return;
     }
     ensureAnswer();
+    run.rawAnswer = answer;
     renderSources(sources);
     relinkCitations();
     renderMeta(detail, { answered: true });
@@ -488,6 +498,7 @@ export function mountChat(
       gotTokens: false,
       finished: false,
       revealTimer: null,
+      rawAnswer: '',
     };
     const current = run;
     live?.replaceChildren();
@@ -579,6 +590,14 @@ export function mountChat(
 }
 
 registerPage('chat', (root) => {
-  const unmounts = [mountChat(root), mountDial(root), mountSourcePanel(root)];
+  const voice = mountVoice(root);
+  const result = root.querySelector('[data-chat-result]');
+  const unmounts = [
+    mountChat(root, { onAnswered: voice.attach }),
+    mountDial(root),
+    mountSourcePanel(root),
+    voice.unmount,
+  ];
+  if (result instanceof HTMLElement) unmounts.push(mountIncident(result));
   return () => unmounts.forEach((unmount) => unmount());
 });

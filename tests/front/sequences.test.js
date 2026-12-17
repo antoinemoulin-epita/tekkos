@@ -1,5 +1,5 @@
 /**
- * Séquences M4 à M7 : logique pure (variantes, horaires, rattrapage des 800 ms, ordre d'allumage, ratio des
+ * Séquences M4 à M10 : logique pure (variantes, horaires, rattrapage des 800 ms, ordre d'allumage, ratio des
  * particules, flashs) et timelines construites sur un monde de doublure (aucun WebGL) : étiquettes,
  * sauts aux étiquettes, annulation sans animation fantôme.
  */
@@ -39,7 +39,16 @@ import {
   maxFlashesPerSecond,
   particleNote,
   rankTop,
+  estimateWordTimes,
+  limitBeats,
+  m08Timings,
+  m09Timings,
+  m10Timings,
+  wordSpans,
+  FINALE_HOLD,
 } from '../../front/src/sequences/timing.js';
+import { retireObjects } from '../../front/src/sequences/helpers.js';
+import { chunkDocuments } from '../../front/src/sequences/map-page.js';
 import retrieval from '../../front/src/lab/fixtures/demo-retrieval.json';
 import ingest from '../../front/src/lab/fixtures/demo-ingest.json';
 import notfound from '../../front/src/lab/fixtures/demo-notfound.json';
@@ -151,7 +160,8 @@ describe('horaires des étiquettes', () => {
   it('identifiants acceptés par fx-lab', () => {
     expect(SEQUENCE_IDS).toEqual(Object.keys(SEQUENCES));
     expect(isSequenceId('m05')).toBe(true);
-    expect(isSequenceId('m10')).toBe(false);
+    expect(isSequenceId('m10')).toBe(true);
+    expect(isSequenceId('m11')).toBe(false);
   });
 });
 
@@ -178,6 +188,18 @@ function fakeWorld() {
       this.hits = ids;
     }),
     getStarLocalPosition: (id) => new Vector3(id % 7, 1, 2),
+    opacity: 1,
+    morph: 0,
+    morphAssigned: 0,
+    morphCapacity: 1200,
+    focusedDocument: null,
+    documents: [],
+    setMorphTargets: vi.fn(function setMorphTargets(targets) {
+      this.morphAssigned = targets ? targets.length / 3 : 0;
+      return this.morphAssigned;
+    }),
+    setTypeFilter: vi.fn(),
+    focusDocument: vi.fn(),
     getStarPosition: (id) => new Vector3(id % 7, 1, 2),
     setShockOrigin: vi.fn(),
     shockExtent: () => 20,
@@ -241,7 +263,16 @@ function fakeWorld() {
       fadeOut: vi.fn(),
       whenReady: () => Promise.resolve(),
     },
-    capsule: { position: new Vector3(), opacity: 0, glow: 0, scale: 1, reset: vi.fn(), show: vi.fn() },
+    capsule: {
+      position: new Vector3(),
+      opacity: 0,
+      glow: 0,
+      scale: 1,
+      travel: 0,
+      reset: vi.fn(),
+      show: vi.fn(),
+      setPath: vi.fn(),
+    },
     thresholdRing: {
       opacity: 0,
       echoProgress: 0,
@@ -256,6 +287,7 @@ function fakeWorld() {
       isOpen: true,
       unfold: 0,
       offsetX: 0,
+      highlight: 1,
       open: vi.fn(() => Promise.resolve()),
       close: vi.fn(),
       reset: vi.fn(),
@@ -274,8 +306,20 @@ function fakeWorld() {
         this.state = s;
       }),
       pulse: vi.fn(),
+      shatter: 0,
+      alertGlow: 0,
+      blinkRate: 1.5,
+      resetFracture: vi.fn(function resetFracture() {
+        this.shatter = 0;
+        this.alertGlow = 0;
+      }),
       object3d: { getWorldPosition: (v) => v.set(0, 0, 0) },
     },
+    logoStars: { getTargets: vi.fn((count) => new Float32Array(Math.min(count, 8000) * 3)) },
+    mapMode: false,
+    mapControls: null,
+    exitMapMode: vi.fn(),
+    prepare: vi.fn(() => Promise.resolve()),
     cameraRig: {
       station: 'chat',
       position: new Vector3(0, 0.6, 9),
@@ -283,8 +327,16 @@ function fakeWorld() {
       frameX: 0.5,
       focusOn: vi.fn(),
       release: vi.fn(),
+      stop: vi.fn(),
     },
-    postfx: { bloom: 1, composer: {} },
+    postfx: {
+      bloom: 1,
+      composer: {},
+      glitch: 0,
+      setGlitch(v) {
+        this.glitch = v;
+      },
+    },
     lazyObjects: () => Object.fromEntries(Object.keys(objects).map((k) => [k, true])),
     ...objects,
   };
@@ -315,6 +367,9 @@ describe('timelines des séquences', () => {
       },
       m06: { chunkId: retrieval.top[0].chunk_id, entry: retrieval.top[0], hold: 1.5 },
       m07: { retrieval: notfound.retrieval, notfound: notfound.notfound },
+      m08: { text: 'Le technicien intervient sous quatre heures [1], puis une imprimante de prêt.' },
+      m09: { incident: { from: 'cohere', to: 'mistral' }, hold: 1.5 },
+      m10: {},
     };
     for (const [id, data] of Object.entries(cases)) {
       for (const variant of [FULL, MOBILE, REDUCED]) {
@@ -512,5 +567,193 @@ describe('timelines des séquences', () => {
     expect(world.galaxy.ignite).toBe(0);
     expect(world.prism.state).not.toBe('answer');
     run.stop({ reset: 'none' });
+  });
+});
+
+// --- Palier 4 : voix (M8), panne (M9), finale (M10) ---
+
+describe('palier 4 : logique pure', () => {
+  it('M8 : mots, cadence estimée (pauses aux virgules et fins de phrase), débit', () => {
+    const text = "D'après le contrat, le technicien vient. Ensuite tout va bien";
+    const spans = wordSpans(text);
+    expect(spans.map((w) => w.word)).toEqual([
+      "D'après",
+      'le',
+      'contrat',
+      'le',
+      'technicien',
+      'vient',
+      'Ensuite',
+      'tout',
+      'va',
+      'bien',
+    ]);
+    const { times, duration } = estimateWordTimes(text);
+    expect(times).toHaveLength(spans.length);
+    expect(times[0]).toBe(0);
+    for (let i = 1; i < times.length; i++) expect(times[i]).toBeGreaterThan(times[i - 1]);
+    // Pause après la virgule (avant le 4e mot) et après le point (avant le 7e).
+    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    expect(gaps[2]).toBeGreaterThan(gaps[1]);
+    expect(gaps[5]).toBeGreaterThan(gaps[2]);
+    expect(duration).toBeGreaterThan(times.at(-1));
+    // Débit double : deux fois plus court (aux pauses près).
+    expect(estimateWordTimes(text, { rate: 2 }).duration).toBeLessThan(duration * 0.75);
+    // Reprise après un mot déjà lu.
+    expect(estimateWordTimes(text, { from: spans[6].index }).times).toHaveLength(4);
+  });
+
+  it('M8 : jamais plus de 3 battements par seconde', () => {
+    const many = Array.from({ length: 40 }, (_, i) => i * 0.1);
+    const kept = limitBeats(many);
+    expect(maxFlashesPerSecond(kept)).toBeLessThanOrEqual(MAX_FLASHES_PER_SECOND);
+    expect(kept[0]).toBe(0);
+    const { times } = estimateWordTimes('un deux trois quatre cinq six sept huit neuf dix onze douze');
+    expect(maxFlashesPerSecond(limitBeats(times))).toBeLessThanOrEqual(3);
+    expect(m08Timings(REDUCED, 4).durations.fade).toBeLessThanOrEqual(0.2);
+  });
+
+  it('M9 : lueur rouge sous 3 battements par seconde, recomposition en 1,2 s', () => {
+    const T = m09Timings(FULL, { hold: 3 });
+    expect(maxFlashesPerSecond(T.flashes)).toBeLessThanOrEqual(MAX_FLASHES_PER_SECOND);
+    expect(T.labels.secours - T.labels.recomposition).toBeCloseTo(1.2, 5);
+    expect(T.labels.alerte).toBeCloseTo(1.1, 5);
+    const R = m09Timings(REDUCED);
+    expect(R.flashes).toEqual([]);
+    expect(R.durations.shatter).toBeLessThanOrEqual(0.2);
+    expect(R.durations.recompose).toBeLessThanOrEqual(0.2);
+  });
+
+  it('M10 : le logo tient 2 s ; mouvement réduit en fondus de 0,2 s', () => {
+    for (const variant of [FULL, MOBILE, REDUCED]) {
+      const T = m10Timings(variant);
+      expect(T.labels.retour - T.labels.logo).toBeCloseTo(FINALE_HOLD, 5);
+    }
+    expect(m10Timings(REDUCED).durations.fade).toBeLessThanOrEqual(0.2);
+    expect(m10Timings(MOBILE).labels.logo).toBeLessThan(m10Timings(FULL).labels.logo);
+  });
+
+  it('carte : table passage vers document', () => {
+    const map = chunkDocuments({ stars: [{ chunk_id: 4, document_id: 2 }, { chunk_id: 'x' }] });
+    expect(map.get(4)).toBe(2);
+    expect(map.size).toBe(1);
+  });
+});
+
+describe('palier 4 : timelines', () => {
+  it('M8 (fx-lab) : battements à cadence estimée écrits dans la timeline', async () => {
+    const text = 'Le technicien intervient dans un délai de quatre heures ouvrées après l’appel.';
+    const { run, tl, world } = await buildRun('m08', { text });
+    expect(run.ctx.state.beats).toBeGreaterThan(3);
+    tl.seek('mots', false);
+    expect(world.thresholdRing.follow).toHaveBeenCalled();
+    tl.seek(tl.labels.mots + 0.05, false);
+    expect(world.prism.glow).toBeGreaterThan(0.22);
+    tl.seek(tl.duration(), false);
+    expect(world.prism.glow).toBe(0);
+    expect(world.thresholdRing.opacity).toBe(0);
+    run.stop({ reset: 'none' });
+  });
+
+  it('M8 en direct : un battement par mot (3 par seconde au plus), attente de la fin de la voix', async () => {
+    const { run, tl } = await buildRun('m08', { text: 'Un deux trois quatre.', live: true });
+    tl.play();
+    tl.seek(tl.labels.silence + 0.01, false);
+    expect(run.ctx.controls.isWaiting()).toBe(true);
+    emit('speak-word', { charIndex: 0 });
+    emit('speak-word', { charIndex: 3 });
+    expect(run.ctx.state.gotWord).toBe(true);
+    // Deux mots dans la même fraction de seconde : un seul battement.
+    expect(run.ctx.state.beats).toBe(1);
+    emit('speak-end', { reason: 'end' });
+    expect(run.ctx.controls.isWaiting()).toBe(false);
+    expect(tl.paused()).toBe(false);
+    run.stop({ reset: 'none' });
+  });
+
+  it('M9 : fracture, alerte rouge et brouillage, puis recomposition et prisme intact', async () => {
+    const { run, tl, world } = await buildRun('m09', {
+      incident: { from: 'cohere', to: 'mistral' },
+      hold: 1.5,
+    });
+    tl.seek('alerte', false);
+    expect(world.prism.shatter).toBe(1);
+    expect(world.prism.alertGlow).toBe(1);
+    expect(world.prism.state).toBe('alert');
+    expect(world.prism.blinkRate).toBeLessThanOrEqual(3);
+    expect(world.postfx.glitch).toBeCloseTo(0.7, 5);
+    tl.seek('secours', false);
+    expect(world.prism.shatter).toBe(0);
+    expect(world.postfx.glitch).toBe(0);
+    expect(world.prism.resetFracture).toHaveBeenCalled();
+    expect(world.prism.state).toBe('answer');
+    expect(world.prism.blinkRate).toBe(1.5);
+    run.stop({ reset: 'none' });
+  });
+
+  it('M9 en direct : attend les tokens du secours, puis se recompose', async () => {
+    const { run, tl, world } = await buildRun('m09', { incident: { from: 'cohere', to: 'mistral' } });
+    tl.play();
+    tl.seek(tl.labels.recomposition + 0.01, false);
+    expect(run.ctx.controls.isWaiting()).toBe(true);
+    expect(world.prism.shatter).toBe(1);
+    emit('token', { t: 'Bonjour' });
+    expect(run.ctx.state.reason).toBe('answer');
+    expect(tl.paused()).toBe(false);
+    tl.seek(tl.duration(), false);
+    expect(world.prism.shatter).toBe(0);
+    run.stop({ reset: 'none' });
+  });
+
+  it('M9 mouvement réduit : fissures sans envol, mêmes étapes', async () => {
+    const { run, tl, world } = await buildRun('m09', { incident: {}, hold: 1 }, REDUCED);
+    tl.seek('alerte', false);
+    expect(world.prism.shatter).toBeLessThanOrEqual(0.08);
+    expect(world.prism.blinkRate).toBe(0);
+    run.stop({ reset: 'none' });
+  });
+
+  it('M10 : les étoiles rejoignent le logo (8 000 points au plus), tiennent, puis reviennent', async () => {
+    const world = fakeWorld();
+    world.galaxy.morphCapacity = 20000;
+    const { run, tl } = await buildRun('m10', {}, FULL, world);
+    expect(world.logoStars.getTargets).toHaveBeenCalledWith(8000, expect.objectContaining({ offsetY: 0.2 }));
+    tl.seek('logo', false);
+    expect(world.galaxy.morph).toBe(1);
+    expect(world.galaxy.setMorphTargets).toHaveBeenCalledTimes(1);
+    tl.seek(tl.labels.retour - 0.01, false);
+    expect(world.galaxy.morph).toBe(1);
+    tl.seek(tl.duration(), false);
+    expect(world.galaxy.morph).toBe(0);
+    expect(world.galaxy.setMorphTargets).toHaveBeenLastCalledWith(null);
+    run.stop({ reset: 'none' });
+  });
+
+  it('M10 mouvement réduit : fondus, pas de migration', async () => {
+    const { run, tl, world } = await buildRun('m10', {}, REDUCED);
+    tl.seek(0.1, false);
+    expect(world.galaxy.morph).toBe(0);
+    expect(world.galaxy.opacity).toBeLessThan(1);
+    tl.seek('logo', false);
+    expect(world.galaxy.morph).toBe(1);
+    expect(world.galaxy.opacity).toBe(1);
+    run.stop({ reset: 'none' });
+  });
+
+  it('remise à zéro : prisme intact, sans brouillage, finale oubliée, mode carte quitté sauf sur la carte', () => {
+    const world = fakeWorld();
+    world.prism.shatter = 1;
+    world.postfx.glitch = 0.7;
+    world.galaxy.morph = 0.5;
+    world.galaxy.morphAssigned = 300;
+    world.mapMode = true;
+    retireObjects(world, { soft: false, keep: ['map'] });
+    expect(world.prism.shatter).toBe(0);
+    expect(world.postfx.glitch).toBe(0);
+    expect(world.galaxy.morph).toBe(0);
+    expect(world.galaxy.setMorphTargets).toHaveBeenCalledWith(null);
+    expect(world.exitMapMode).not.toHaveBeenCalled();
+    retireObjects(world, { soft: true });
+    expect(world.exitMapMode).toHaveBeenCalledTimes(1);
   });
 });

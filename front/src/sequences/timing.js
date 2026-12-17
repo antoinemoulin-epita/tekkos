@@ -247,7 +247,7 @@ export function m06Timings(variant, { hold = 1.5 } = {}) {
   const retour = surlignage + hold;
   return {
     labels: { vol, depliage, surlignage, retour },
-    durations: { fly, unfold, back },
+    durations: { fly, unfold, back, highlight: variant.reduced ? 0.15 : 0.4 },
     end: retour + back,
   };
 }
@@ -407,6 +407,154 @@ export function m03Timings(variant) {
   const durations = { out: 0.45, cards: 0.35, cardStagger: 0.06, fly, in: variant.mobile ? 0.6 : 0.7 };
   const end = Math.max(labels.vol + fly, labels.apparition + durations.in);
   return { labels, durations, end };
+}
+
+// --- Palier 4 : voix du prisme (M8), panne et bascule (M9), carte et finale (M10) ---
+
+/** M8 : débit de la synthèse vocale à rate = 1 (caractères par seconde, voix française). */
+export const SPEECH_CHARS_PER_SECOND = 16;
+/** M8 : pause estimée après une virgule (s), et après une fin de phrase. */
+const SPEECH_COMMA_PAUSE = 0.18;
+const SPEECH_STOP_PAUSE = 0.38;
+/** M8 : délai sans événement de mot (boundary) au-delà duquel la cadence estimée prend le relais (ms). */
+export const BOUNDARY_GRACE_MS = 900;
+
+/**
+ * M8 : débuts des mots d'un texte (indices de caractère) et leur longueur.
+ * @param {string} text
+ * @returns {Array<{index: number, length: number, word: string}>}
+ */
+export function wordSpans(text) {
+  const out = [];
+  for (const match of String(text ?? '').matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)) {
+    out.push({ index: match.index ?? 0, length: match[0].length, word: match[0] });
+  }
+  return out;
+}
+
+/**
+ * M8 : instants estimés de chaque mot quand la voix n'émet pas d'événement boundary (cadence estimée).
+ * Le temps d'un mot est proportionnel à sa longueur (espace compris) ; virgules et fins de phrase
+ * ajoutent une pause.
+ * @param {string} text texte lu (sans marqueurs [n])
+ * @param {{rate?: number, from?: number}} [options] rate : débit de l'énoncé (0,5 à 2) ; from : premier
+ *   caractère lu (reprise après un événement de mot)
+ * @returns {{times: number[], duration: number}} instants (s, à partir du début) et durée totale estimée
+ */
+export function estimateWordTimes(text, { rate = 1, from = 0 } = {}) {
+  const source = String(text ?? '');
+  const speed = SPEECH_CHARS_PER_SECOND * Math.min(2, Math.max(0.5, Number(rate) || 1));
+  const times = [];
+  let t = 0;
+  let cursor = from;
+  for (const span of wordSpans(source)) {
+    if (span.index < from) continue;
+    const gap = source.slice(cursor, span.index);
+    if (/[.!?…]/.test(gap)) t += SPEECH_STOP_PAUSE;
+    else if (/[,;:]/.test(gap)) t += SPEECH_COMMA_PAUSE;
+    t += Math.max(0, gap.length - 1) / speed;
+    times.push(Math.round(t * 1000) / 1000);
+    t += (span.length + 1) / speed;
+    cursor = span.index + span.length;
+  }
+  return { times, duration: Math.round(t * 1000) / 1000 };
+}
+
+/**
+ * Battements gardés pour qu'il n'y en ait jamais plus de `max` par seconde (WCAG 2.3.1) : un battement
+ * trop proche du précédent gardé est fondu dans celui-ci.
+ * @param {number[]} times instants (s), dans l'ordre
+ * @param {number} [max]
+ * @returns {number[]}
+ */
+export function limitBeats(times, max = MAX_FLASHES_PER_SECOND) {
+  const gap = 1 / max;
+  const out = [];
+  for (const t of times) {
+    if (!Number.isFinite(t)) continue;
+    if (out.length === 0 || t - out[out.length - 1] >= gap - 1e-9) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * M8 : horaires. « ecoute » : le prisme s'éclaire et l'anneau apparaît ; « mots » : premier mot ;
+ * « silence » : fin de la lecture ; « repos » : prisme et anneau revenus au calme.
+ * @param {Variant} variant
+ * @param {number} speech durée de la lecture (s) ; estimée dans fx-lab, attendue en direct
+ */
+export function m08Timings(variant, speech) {
+  const intro = variant.reduced ? 0.2 : 0.4;
+  const fade = variant.reduced ? 0.2 : 0.6;
+  const ecoute = 0;
+  const mots = intro;
+  const silence = mots + Math.max(0, Number(speech) || 0);
+  const repos = silence + fade;
+  return {
+    labels: { ecoute, mots, silence, repos },
+    durations: { intro, fade, wave: 0.42 },
+    end: repos + 0.001,
+  };
+}
+
+/** M9 : attente maximale des tokens du secours après un incident (ms), puis retour au calme. */
+export const INCIDENT_TIMEOUT_MS = 30_000;
+/** M9 : battement de la lueur rouge (Hz), sous la limite de 3 flashs par seconde. */
+export const ALERT_BLINK_HZ = 2.5;
+/** M9 : éclatement en mouvement réduit (fissures visibles, sans envol). */
+export const REDUCED_SHATTER = 0.08;
+
+/**
+ * M9 : horaires. « fracture » : les éclats s'écartent (1,1 s) ; « alerte » : lueur rouge et brouillage,
+ * attente des tokens du secours ; « recomposition » (1,2 s) ; « secours » : prisme intact, réponse.
+ * @param {Variant} variant
+ * @param {{hold?: number}} [options] hold : tenue minimale de l'alerte (s)
+ */
+export function m09Timings(variant, { hold = 1.5 } = {}) {
+  const fracture = 0;
+  const shatter = variant.reduced ? 0.2 : 1.1;
+  const recompose = variant.reduced ? 0.2 : 1.2;
+  const alerte = fracture + shatter;
+  const recomposition = alerte + Math.max(0, hold);
+  const secours = recomposition + recompose;
+  const flashes = [];
+  if (!variant.reduced) {
+    // Battements de la lueur rouge pendant la fracture et l'alerte (le garde-fou du prisme les borne aussi).
+    for (let t = 0; t < recomposition; t += 1 / ALERT_BLINK_HZ) flashes.push(Math.round(t * 1000) / 1000);
+  }
+  return {
+    labels: { fracture, alerte, recomposition, secours },
+    durations: { shatter, recompose, glitchIn: variant.reduced ? 0.2 : 0.5, alertIn: 0.3 },
+    end: secours + 0.3,
+    flashes,
+  };
+}
+
+/** M10 : tenue du logo (THE_PLAN §6 M10 : les étoiles tiennent 2 s). */
+export const FINALE_HOLD = 2;
+
+/**
+ * M10 : horaires de la finale. « envol » : les étoiles migrent vers le logo ; « logo » : arrivée, tenue
+ * de 2 s ; « retour » : chaque étoile revient à sa place ; « repos » : carte rendue.
+ * Mouvement réduit : pas de migration, fondus de 0,2 s (même logo, même tenue).
+ * @param {Variant} variant
+ */
+export function m10Timings(variant) {
+  if (variant.reduced) {
+    const labels = { envol: 0, logo: 0.4, retour: 0.4 + FINALE_HOLD, repos: 0.8 + FINALE_HOLD };
+    return { labels, durations: { fade: 0.2, morphIn: 0, morphOut: 0 }, end: labels.repos + 0.001 };
+  }
+  const morphIn = variant.mobile ? 2 : 2.4;
+  const morphOut = variant.mobile ? 1.6 : 2;
+  const envol = 0;
+  const logo = envol + morphIn;
+  const retour = logo + FINALE_HOLD;
+  const repos = retour + morphOut;
+  return {
+    labels: { envol, logo, retour, repos },
+    durations: { fade: 0.3, morphIn, morphOut },
+    end: repos + 0.001,
+  };
 }
 
 /** @param {number} value */

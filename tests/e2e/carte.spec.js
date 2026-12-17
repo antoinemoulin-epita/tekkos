@@ -121,8 +121,15 @@ test('Alice voit ses documents sur la carte, avec leur type écrit @responsive',
     await expect(item).toHaveAttribute('data-type', type);
     await expect(item).toContainText(type.toUpperCase());
     await expect(item.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
-    // Avec JS, le bouton Centrer est visible et désigne le bon document.
-    await expect(item.locator(`[data-focus-document="${doc.id}"]`)).toBeVisible();
+    // Le bouton Centrer désigne le bon document ; il n'est affiché qu'avec la carte 3D (ui/map.js,
+    // tekkos:map-ready) : sans monde (navigateur sans GPU, niveau repli), la liste seule.
+    const center = item.locator(`[data-focus-document="${doc.id}"]`);
+    await expect(center).toHaveCount(1);
+    if (await page.evaluate(() => document.documentElement.classList.contains('world-map'))) {
+      await expect(center).toBeVisible();
+    } else {
+      await expect(center).toBeHidden();
+    }
   }
   await expect(page.locator('[data-map-controls]')).toHaveCount(1);
   await expect(page.locator('[data-finale]')).toHaveCount(1);

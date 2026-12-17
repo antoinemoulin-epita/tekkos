@@ -227,15 +227,6 @@ export function build(ctx) {
     });
   }
 
-  // Galaxie rechargée pendant l'arrivée (data.js refait galaxy_data.php après un dépôt) : les nouvelles
-  // étoiles sont de nouveau cachées, elles continuent d'apparaître au rythme des particules.
-  ctx.listen('galaxy', () => {
-    const response = state.ingest;
-    if (!response || !state.stars || variant.reduced || paper.arrived >= 1) return;
-    galaxy.addStars(response.chunks, response.document, { hidden: true });
-    galaxy.birth = paper.arrived;
-  });
-
   ctx.controls.finishStable = () => {
     galaxy.birth = 1;
     if (state.total) counter.set(state.total);

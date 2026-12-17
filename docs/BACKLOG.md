@@ -89,10 +89,10 @@ Aucun jalon du prof : travail hors cours, sans bloquer une preuve de jalon.
 
 | Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
 |---|---|---|---|---|---|---|---|
-| P4-M8-01 | Voix du prisme (Web Speech API) | 4 | hors jalon | P2-M5-07 | à faire | 2 h | 07 |
-| P4-M9-01 | Prisme fracturé (asset A2), séquence `m09-panne`, interrupteur admin (via C-05) | 4 | hors jalon | P1-07, C-05 | à faire | 6 h | 07 |
-| P4-M10-01 | Page carte, OrbitControls, filtres, liste accessible | 4 | hors jalon | P1-08, P2-M6-03 | à faire | 5 h | 07 |
-| P4-M10-02 | Finale : logo 3D (asset A3), MeshSurfaceSampler | 4 | hors jalon | P4-M10-01 | à faire | 4 h | 07 |
+| P4-M8-01 | Voix du prisme (Web Speech API) | 4 | hors jalon | P2-M5-07 | en cours (ui/voice.js, `m08-voix` : bouton Écouter et Arrêter, fr-FR, sans marqueurs [n], cadence estimée ; le bouton n'apparaît qu'avec une réponse rédigée, donc après C-01) | 2 h | 07 |
+| P4-M9-01 | Prisme fracturé (asset A2), séquence `m09-panne`, interrupteur admin (via C-05) | 4 | hors jalon | P1-07, C-05 | en cours (`m09-panne`, bandeau et pastille ui/incident.js, ui/ai-status.js prêts ; éclats procéduraux en attendant A2 ; bloqué par C-05 pour la panne réelle) | 6 h | 07 |
+| P4-M10-01 | Page carte, OrbitControls, filtres, liste accessible | 4 | hors jalon | P1-08, P2-M6-03 | en cours (ui/map.js et sequences/map-page.js : orbite, filtres client, Centrer, clic sur une étoile ; 60 i/s à 20 000 étoiles en haute ; étoiles réelles en attente de R-B-01) | 5 h | 07 |
+| P4-M10-02 | Finale : logo 3D (asset A3), MeshSurfaceSampler | 4 | hors jalon | P4-M10-01 | fait (`m10-finale` : migration 2,4 s, tenue 2 s, retour 2 s, rejouable ; logo tiré du mot TEKKOS en attendant A3) | 4 h | 07 |
 | P4-VID-01 | Vidéo héro rendue dans Blender (asset A7) | 4 | hors jalon | P1-07 | à faire | 5 h | 07 |
 | P4-SEM-01 | Carte du sens (si R-B-09 livré) | 4 | hors jalon | R-B-09, P4-M10-01 | à faire | 6 h | 07 |
 
@@ -134,3 +134,4 @@ Marquées « ajoutée » : elles ne figurent pas dans `THE_PLAN.md` §5 et §7 e
 | Date | Changement |
 |---|---|
 | 17/12/2026 | Création : cadrage fait ; P0-01 à P0-05 et P0-15 en cours |
+| 17/12/2026 | Palier 4 : séquences M8, M9, M10, contrôleurs de la carte, de la voix, du bandeau de bascule et du statut IA ; contournements des séquences M4 à M7 retirés |

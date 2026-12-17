@@ -68,19 +68,6 @@ export function focusPose(pose, point, distance, frameX = 0) {
 }
 
 /**
- * Arrête la transition propre de la caméra (navigation en cours) sans bouger la pose : les séquences
- * animent ensuite position, target et frameX elles-mêmes, dans leur timeline (saut aux étiquettes exact).
- * focusOn(cible, immédiat, même distance) tue la transition et garde la même position ; frameX est rétabli.
- * @param {World['cameraRig']} rig
- */
-export function holdCamera(rig) {
-  const frameX = rig.frameX;
-  const distance = rig.position.distanceTo(rig.target);
-  if (distance > 1e-4) rig.focusOn(rig.target.clone(), { immediate: true, distance });
-  rig.frameX = frameX;
-}
-
-/**
  * Pose la caméra entre deux poses (k de 0 à 1).
  * @param {World['cameraRig']} rig
  * @param {CameraPose} from
@@ -303,9 +290,10 @@ export function whenTrue(condition, { timeout = 8000, signal } = {}) {
  * Ramène les objets des séquences à un état stable (aucune animation fantôme) :
  * - soft : fondus courts portés par les objets eux-mêmes (aucune timeline GSAP ne survit) ;
  * - sinon : remise à zéro immédiate.
- * La galaxie perd sa coloration de question ; le prisme revient au repos.
+ * La galaxie perd sa coloration de question et quitte la finale ; le prisme revient au repos, intact ;
+ * le mode carte est quitté (sauf keep: ['map'], page carte).
  * @param {World} world
- * @param {{soft?: boolean, keep?: string[]}} [options] keep : objets laissés tels quels
+ * @param {{soft?: boolean, keep?: string[]}} [options] keep : objets laissés tels quels (et 'map')
  */
 export function retireObjects(world, { soft = true, keep = [] } = {}) {
   const created = world.lazyObjects();
@@ -321,8 +309,19 @@ export function retireObjects(world, { soft = true, keep = [] } = {}) {
     world.galaxy.clearHits();
     world.galaxy.birth = 1;
   }
+  if (!keep.includes('galaxy')) {
+    // Finale (M10) : chaque point revient à sa place, les cibles du logo sont oubliées.
+    if (world.galaxy.morph > 0 || world.galaxy.morphAssigned > 0) {
+      world.galaxy.setMorphTargets(null);
+      world.galaxy.morph = 0;
+    }
+  }
   if (!keep.includes('prism')) {
     world.prism.setState('idle');
     world.prism.glow = 0;
+    // Panne (M9) : prisme intact, sans lueur rouge ni brouillage.
+    world.prism.resetFracture();
+    if (world.postfx) world.postfx.setGlitch(0);
   }
+  if (!keep.includes('map') && world.mapMode) world.exitMapMode();
 }
