@@ -158,7 +158,7 @@ Polices auto-hébergées via les paquets `@fontsource` (pas de CDN : la CSP n'au
 
 - Désactivé par défaut. Bouton « Son » dans l'en-tête, choix mémorisé (localStorage).
 - Sons courts et graves : nappe d'ambiance (boucle), envoi de la sonde, onde de choc, allumage des étoiles (cliquetis cristallins), dissolution du papier, fracture de verre, recomposition.
-- Un sprite Howler, ≤ 1,5 Mo au total, sources sous licence libre listées dans `assets/LICENCES.md`.
+- Un sprite Howler, ≤ 1,5 Mo au total. Les sons sont créés pour le projet (synthèse par `assets/audio/build-sounds.sh`), donc sans licence tierce ; ils sont listés dans `assets/LICENCES.md`.
 
 ---
 

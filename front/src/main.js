@@ -9,6 +9,7 @@ import { csrfToken } from './bridge/csrf.js';
 import { initPages } from './bridge/pages.js';
 import { initNav } from './ui/nav.js';
 import { initCopy } from './ui/copy.js';
+import { initSoundToggle } from './ui/sound-toggle.js';
 // Contrôleurs de page (registerPage à l'import) : chat (flux, cadran, panneau de source) et documents (dépôt XHR).
 import './ui/chat.js';
 import './ui/upload.js';
@@ -26,6 +27,7 @@ document.addEventListener('htmx:configRequest', (event) => {
 
 initNav();
 initCopy();
+initSoundToggle();
 initPages();
 
 // Monde 3D (couche 1) : chargé après le premier affichage, jamais au niveau « repli ».

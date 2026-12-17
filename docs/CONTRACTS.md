@@ -344,6 +344,7 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | `tekkos:source-close` | interface (Échap) | `m06` | `{}` |
 | `tekkos:speak` | bouton Écouter | `m08` | `{text}` |
 | `tekkos:finale` | bouton Finale | `m10` | `{}` |
+| `tekkos:sound` | séquences | `audio/sound.js` (ignoré si le son est coupé) | `{name, volume?, rate?}` : `name` parmi `ambient`, `probe`, `shock`, `ignite`, `dissolve`, `shatter`, `recompose` (`front/src/audio/sprite.json`) ; `volume` 0 à 1, `rate` 0,5 à 2 |
 
 ---
 
@@ -414,3 +415,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | Nouvelle demande R-B-15 (relecture sécurité) : taille du DOCX décompressé, `revoke_all_api_tokens()` |
 | 17/12/2026 | A | C-02 et C-04 : formats de retour attendus par les pages crédits, achats et administration (03d) ; statut inchangé : aucune fonction de C-02, C-03, C-04, R-B-06 (partie administration) ni R-B-07 n'existe encore dans le code |
 | 17/12/2026 | A | Palier 2, points d'entrée (fichier partagé) : `upload.php` renvoie `chunk_count: null` et `chunks: []` tant que R-B-01 manque (aucun nombre inventé), codes 413 (taille), 422 (fichier ou champ refusé), 429 (limite), 503 (`embed_failed_*`, `stockage_impossible`) ; `chat_stream.php` accepte `question` en champ ou en JSON, répond en JSON `{error, message}` avant l'ouverture du flux (401, 405, 419, 422 `question_invalide` ou `aucun_document`, 429), envoie toujours `retrieval` avant `done` ou `notfound`, et sans `chat_answer()` utilise un repli de A (recherche seule : `retrieval` avec `field` de 500, puis `notfound`, ou `done` avec `answer: ""` et `ai_available: false`) ; `done` porte `ai_available` et `sources[].type` ; `source.php` répond 501 `bientot_disponible` pour tout identifiant tant que R-B-03 manque ; `file.php` sert le fichier par un repli de A tant que R-B-04 manque. Nouveaux codes §7 : `aucun_document`, `introuvable` |
+| 17/12/2026 | A | §6 (fichier partagé) : nouvel événement `tekkos:sound {name, volume?, rate?}`, émis par les séquences et joué par `audio/sound.js` |

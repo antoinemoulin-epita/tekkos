@@ -32,9 +32,22 @@ $linkClass = 'flex min-h-11 items-center rounded-md px-3 text-sm text-dim transi
     <div class="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
         <a href="<?= $viewer === null ? '/' : '/dashboard.php' ?>" class="flex min-h-11 items-center font-display text-2xl text-ink">Tekkos</a>
 
-        <button type="button" class="btn hidden min-w-11 max-md:[.js_&]:inline-flex" data-variant="ghost" data-nav-toggle aria-expanded="false" aria-controls="nav-menu">
-            Menu
-        </button>
+        <div class="flex items-center gap-2 md:order-last">
+            <!-- Bouton « Son » : masqué sans JS (inutile), affiché et branché par front/src/ui/sound-toggle.js. Son coupé par défaut. -->
+            <button type="button" class="btn group min-h-11 min-w-11 gap-2 text-dim aria-pressed:text-ink" data-variant="ghost" data-sound-toggle aria-pressed="false" hidden>
+                <svg class="size-5 group-aria-pressed:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/>
+                </svg>
+                <svg class="hidden size-5 group-aria-pressed:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>
+                </svg>
+                <span>Son</span>
+            </button>
+
+            <button type="button" class="btn hidden min-w-11 max-md:[.js_&]:inline-flex" data-variant="ghost" data-nav-toggle aria-expanded="false" aria-controls="nav-menu">
+                Menu
+            </button>
+        </div>
 
         <nav aria-label="Navigation principale" class="w-full md:w-auto">
             <ul id="nav-menu" class="flex flex-col gap-1 md:flex-row md:items-center">
