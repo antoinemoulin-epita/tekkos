@@ -40,17 +40,17 @@ Aucun jalon du prof : travail hors cours, sans bloquer une preuve de jalon.
 
 | Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
 |---|---|---|---|---|---|---|---|
-| P1-01 | Dépendances 3D et animation, alias Vite, plugin GLSL, assets en `?url` et `server.origin` | 1 | hors jalon | P0-03 | à faire | 1 h | 04 |
-| P1-02 | Bus `bridge/events.js` : noms, `emit`, `on`, `once` avec délai, types JSDoc, tests (déjà commencé en P0-03) | 1 | hors jalon | – | à faire | 0,5 h | 04 |
-| P1-03 | `boot/quality.js` : détection, gouverneur, préférence, menu « Effets », tests | 1 | hors jalon | – | à faire | 1 h | 04 |
-| P1-04 | `World.js` : renderer, scène, caméra, boucle unique sur `gsap.ticker`, pause, contexte perdu, `dispose` ; `camera-rig.js` | 1 | hors jalon | P1-01 | à faire | 2 h | 04 |
-| P1-05 | `assets.js` : GLTFLoader sans décodeur WebAssembly, HDRI (`HDRLoader`) ou `RoomEnvironment`, cache, progression | 1 | hors jalon | P1-04 | à faire | 1 h | 04 |
-| P1-06 | `postfx.js` par niveau de qualité | 1 | hors jalon | P1-04 | à faire | 1 h | 04 |
-| P1-07 | Prisme v0 (géométrie procédurale) et matériau verre | 1 | hors jalon | P1-05 | à faire | 1 h | 04 |
-| P1-08 | Galaxie v0 : `Points` + shader, constellations, couleurs par type ; `galaxy_data.php` avec repli | 1 | hors jalon | P1-04, R-B-01 | à faire | 1 h | 04 |
-| P1-09 | fx-lab : page PHP, `lab/fx-lab.js`, préréglages, fixtures, `t` et `freeze`, API de debug | 1 | hors jalon | P1-04 | à faire | 1 h | 04 |
+| P1-01 | Dépendances 3D et animation, alias Vite, plugin GLSL, assets en `?url` et `server.origin` | 1 | hors jalon | P0-03 | fait | 1 h | 04 |
+| P1-02 | Bus `bridge/events.js` : noms, `emit`, `on`, `once` avec délai, types JSDoc, tests (déjà commencé en P0-03) | 1 | hors jalon | – | fait | 0,5 h | 04 |
+| P1-03 | `boot/quality.js` : détection, gouverneur, préférence, menu « Effets », tests | 1 | hors jalon | – | fait | 1 h | 04 |
+| P1-04 | `World.js` : renderer, scène, caméra, boucle unique sur `gsap.ticker`, pause, contexte perdu, `dispose` ; `camera-rig.js` | 1 | hors jalon | P1-01 | fait | 2 h | 04 |
+| P1-05 | `assets.js` : GLTFLoader sans décodeur WebAssembly, HDRI (`HDRLoader`) ou `RoomEnvironment`, cache, progression | 1 | hors jalon | P1-04 | fait (RoomEnvironment tant qu'aucun HDRI n'existe) | 1 h | 04 |
+| P1-06 | `postfx.js` par niveau de qualité | 1 | hors jalon | P1-04 | fait | 1 h | 04 |
+| P1-07 | Prisme v0 (géométrie procédurale) et matériau verre | 1 | hors jalon | P1-05 | fait (prisme procédural, en attendant l'asset A1) | 1 h | 04 |
+| P1-08 | Galaxie v0 : `Points` + shader, constellations, couleurs par type ; `galaxy_data.php` avec repli | 1 | hors jalon | P1-04, R-B-01 | en cours (galaxie prête ; étoiles réelles dès que R-B-01 existe) | 1 h | 04 |
+| P1-09 | fx-lab : page PHP, `lab/fx-lab.js`, préréglages, fixtures, `t` et `freeze`, API de debug | 1 | hors jalon | P1-04 | fait | 1 h | 04 |
 | P1-10 | Captures Playwright des images fx-lab et références visuelles | 1 | hors jalon | P1-09 | à faire | 0,5 h | 04 |
-| P1-11 | `bridge/pages.js` : cycle de vie htmx, persistance du canvas vérifiée par un test (le module existe, le test de persistance reste à écrire) | 1 | hors jalon | P1-04 | à faire | 0,5 h | 04 |
+| P1-11 | `bridge/pages.js` : cycle de vie htmx, persistance du canvas vérifiée par un test (le module existe, le test de persistance reste à écrire) | 1 | hors jalon | P1-04 | fait | 0,5 h | 04 |
 
 ## Palier 2 : cœur RAG visuel (ne se coupe jamais)
 
