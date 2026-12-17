@@ -16,11 +16,11 @@ import { startWorld } from '../boot/world-loader.js';
 import { isSequenceId } from '../sequences/ids.js';
 import { applyPreset, presetId, setLabGalaxy } from './presets.js';
 
-const DATA_SETS = new Set(['demo', 'empty']);
+const DATA_SETS = new Set(['demo', 'empty', 'demo20k']);
 
 /**
- * @typedef {{play: string, seed: number, quality: string | null, data: 'demo' | 'empty', t: number,
- *   freeze: boolean, debug: boolean}} LabParams
+ * @typedef {{play: string, seed: number, quality: string | null, data: 'demo' | 'empty' | 'demo20k',
+ *   t: number, freeze: boolean, debug: boolean}} LabParams
  */
 
 /**
@@ -63,11 +63,43 @@ export function readLabParams(doc = document) {
 /**
  * Données de démonstration : 20 documents fictifs annoncés comme exemple, environ 1 500 passages.
  * « empty » : les mêmes documents sans étoiles (cas réel tant que list_chunk_refs() n'existe pas).
- * @param {'demo' | 'empty'} name
+ * « demo20k » : 80 documents et 20 000 passages (plafond de THE_PLAN §4.8, mesure de la carte M10),
+ * fabriqués à la volée à partir des mêmes titres (pas de fichier d'un mégaoctet dans le dépôt).
+ * @param {'demo' | 'empty' | 'demo20k'} name
  */
 async function loadData(name) {
   const { default: demo } = await import('./fixtures/demo-galaxy.json');
+  if (name === 'demo20k') return largeGalaxy(demo, 80, 20000);
   return name === 'empty' ? { ...demo, stars: [] } : demo;
+}
+
+/**
+ * Galaxie d'exemple de grande taille, déterministe (aucun tirage : tailles par une suite fixe).
+ * @param {{documents: Array<{id: number, title: string, type: string}>}} demo
+ * @param {number} documentCount
+ * @param {number} starCount
+ */
+export function largeGalaxy(demo, documentCount, starCount) {
+  const documents = [];
+  const weights = [];
+  for (let k = 0; k < documentCount; k++) {
+    const source = demo.documents[k % demo.documents.length];
+    const volume = Math.floor(k / demo.documents.length) + 1;
+    documents.push({ id: 1001 + k, title: `${source.title} (vol. ${volume})`, type: source.type });
+    // Tailles variées (de 1 à 4 environ), sans hasard : 0,5 + |sin(k × 2,4)| × 3.
+    weights.push(0.5 + Math.abs(Math.sin(k * 2.4)) * 3);
+  }
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const counts = weights.map((w) => Math.floor((w / sum) * starCount));
+  counts[0] += starCount - counts.reduce((a, b) => a + b, 0);
+  const stars = [];
+  let chunk = 200000;
+  documents.forEach((doc, k) => {
+    for (let position = 0; position < counts[k]; position++) {
+      stars.push({ chunk_id: chunk++, document_id: doc.id, position });
+    }
+  });
+  return { version: 1, layout: 'constellations', example: true, documents, stars };
 }
 
 /**

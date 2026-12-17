@@ -14,7 +14,6 @@ const FONTS = Object.freeze({
 const INK = '#1b1a17';
 const DIM = '#6d665c';
 const PAPER = '#f7f3ea';
-const HIGHLIGHT = 'rgba(255, 190, 80, 0.32)';
 const TYPE_LABELS = Object.freeze({ pdf: 'PDF', docx: 'DOCX', txt: 'TXT' });
 
 /** @type {Promise<void> | null} */
@@ -47,10 +46,14 @@ function loadFonts() {
  * @property {string} text texte du passage
  * @property {string | null} [notice] avertissement en tête (repli « page non localisée »)
  * @property {number} [width] largeur du canvas en pixels
+ * @property {Array<[number, number, number, number]>} [highlights] tableau rempli par typesetPage avec les
+ *   rectangles du passage à surligner ([x0, y0, x1, y1] en fraction de la page, origine en haut à gauche) :
+ *   PdfPage les dessine dans un masque à part, pour que l'intensité du surlignage s'anime
  */
 
 /**
- * Dessine la page (proportions A4).
+ * Dessine la page (proportions A4). Le passage n'est pas surligné dans le canvas : ses rectangles sont
+ * ajoutés à `highlights`.
  * @param {TypesetOptions} options
  * @returns {Promise<HTMLCanvasElement>}
  */
@@ -61,6 +64,7 @@ export async function typesetPage({
   text,
   notice = null,
   width = 1024,
+  highlights = [],
 }) {
   await loadFonts();
   const w = Math.round(width);
@@ -113,7 +117,7 @@ export async function typesetPage({
     y += Math.round(w * 0.02);
   }
 
-  // Corps : le passage, surligné.
+  // Corps : le passage (surligné par le masque de PdfPage).
   const body = Math.round(w * 0.025);
   const lineHeight = Math.round(body * 1.55);
   ctx.font = `400 ${body}px ${FONTS.sans}`;
@@ -125,13 +129,14 @@ export async function typesetPage({
     (s) => ctx.measureText(s).width,
     inner,
   );
+  ctx.fillStyle = INK;
   for (const line of lines) {
     y += lineHeight;
     if (line) {
-      ctx.fillStyle = HIGHLIGHT;
-      ctx.fillRect(margin - 6, y - body * 1.05, ctx.measureText(line).width + 12, body * 1.4);
+      const x0 = margin - 6;
+      const y0 = y - body * 1.05;
+      highlights.push([x0 / w, y0 / h, (x0 + ctx.measureText(line).width + 12) / w, (y0 + body * 1.4) / h]);
     }
-    ctx.fillStyle = INK;
     ctx.fillText(line, margin, y);
   }
 

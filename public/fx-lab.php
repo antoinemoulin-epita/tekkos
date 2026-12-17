@@ -31,7 +31,7 @@ $params = [
     'play' => lab_param('play', '/^(m(0[1-9]|10)|monde|prisme|galaxie)$/'),
     'seed' => $seed === null ? 1 : (int) $seed,
     'quality' => lab_param('quality', '/^(ultra|haute|basse|repli)$/'),
-    'data' => lab_param('data', '/^(demo|empty)$/') ?? 'demo',
+    'data' => lab_param('data', '/^(demo|empty|demo20k)$/') ?? 'demo',
     't' => $t === null ? null : (float) $t,
     'freeze' => lab_param('freeze', '/^1$/') !== null,
     'debug' => lab_param('debug', '/^1$/') !== null,

@@ -9,7 +9,7 @@
 import { Color, Group, MeshBasicMaterial, Vector3 } from 'three';
 import { PALETTE } from '../world/palette.js';
 import { defaultViewport, visibleHeight } from '../world/screen.js';
-import { formatDistance, monoFontUrl, preloadLabelFont, Text } from './text.js';
+import { formatDistance, monoFontUrl, preloadLabelFont, Text, whenSynced } from './text.js';
 import { toPositionArray } from './PaperSheet.js';
 import { Ramp } from './ramp.js';
 
@@ -109,10 +109,9 @@ export class Labels {
         distance: item.distance,
       });
     });
-    // Mise en page des glyphes (asynchrone, sur le fil principal) : whenReady() attend la fin.
-    this._ready = Promise.all(
-      this.items.map(({ text }) => new Promise((resolve) => text.sync(() => resolve(undefined)))),
-    ).then(() => {});
+    // Mise en page des glyphes (asynchrone, sur le fil principal) : whenReady() attend la fin, y compris
+    // pour une étiquette réutilisée dont le texte n'a pas changé (whenSynced).
+    this._ready = Promise.all(this.items.map(({ text }) => whenSynced(text))).then(() => {});
     this.reveal = REVEAL_ALL;
     this._opacity.set(1);
     if (this.items.length) this._activate();

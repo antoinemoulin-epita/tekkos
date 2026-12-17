@@ -11,15 +11,23 @@
  * invisibles (aucun appel de dessin) et leur update() s'arrête à la première ligne. world.prepare([...])
  * les crée et compile leurs shaders avant la première séquence (pas de saccade au premier effet).
  *
+ * Palier 4 : world.logoStars (points du logo de la finale, sans rendu), world.mapLabels (noms des
+ * documents de la carte) ; enterMapMode() et exitMapMode() donnent la caméra à OrbitControls (page carte),
+ * mapFlyTo() y centre une constellation ; prepare(['fracture']) compile le verre des éclats du prisme (M9).
+ *
  * Importé dynamiquement par boot/world-loader.js après le premier affichage, jamais au niveau repli.
  */
 import { Color, PerspectiveCamera, REVISION, Scene, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { gsap } from 'gsap';
 import { on } from '../bridge/events.js';
 import { DPR_CAP } from '../boot/quality.js';
+import { EASES } from '../sequences/eases.js';
 import { Capsule } from '../objects/Capsule.js';
 import { Galaxy } from '../objects/Galaxy.js';
 import { Labels } from '../objects/Labels.js';
+import { LogoStars } from '../objects/LogoStars.js';
+import { MapLabels } from '../objects/MapLabels.js';
 import { PaperSheet } from '../objects/PaperSheet.js';
 import { PdfPage } from '../objects/PdfPage.js';
 import { Prism } from '../objects/Prism.js';
@@ -37,6 +45,11 @@ import { defaultViewport, pointScale } from './screen.js';
 /** Résolution de la cible de transmission du verre (part de la taille de l'image). */
 const TRANSMISSION_SCALE = Object.freeze({ ultra: 1, haute: 0.5, basse: 1, repli: 1 });
 const FRAME_HISTORY = 120;
+/** Classe posée sur <html> en mode carte : le canvas reçoit alors les pointeurs (app.css). */
+export const MAP_CLASS = 'world-map';
+/** Un clic sur la carte : pointeur relevé à moins de 6 px et 500 ms de son appui (sinon, c'est un glisser). */
+const CLICK_SLOP_PX = 6;
+const CLICK_MAX_MS = 500;
 
 /** Objets créés à la demande (nom de la propriété de World vers classe). */
 const LAZY_OBJECTS = Object.freeze({
@@ -47,6 +60,8 @@ const LAZY_OBJECTS = Object.freeze({
   labels: Labels,
   pdfPage: PdfPage,
   thresholdRing: ThresholdRing,
+  logoStars: LogoStars,
+  mapLabels: MapLabels,
 });
 
 /**
@@ -93,6 +108,12 @@ export class World {
     this._offs = [];
     this._frameTimes = new Float32Array(FRAME_HISTORY);
     this._frameCount = 0;
+    /**
+     * Mode carte en cours (OrbitControls), ou null.
+     * @type {{controls: OrbitControls, onStarClick: ((chunkId: number) => void) | null, names: boolean,
+     *   offs: Array<() => void>, flight: gsap.core.Tween | null} | null}
+     */
+    this._map = null;
   }
 
   /**
@@ -210,23 +231,177 @@ export class World {
     return /** @type {ThresholdRing} */ (this._object('thresholdRing'));
   }
 
+  /** Points du logo de la finale (M10), sans rendu. @returns {LogoStars} */
+  get logoStars() {
+    return /** @type {LogoStars} */ (this._object('logoStars'));
+  }
+
+  /** Noms des documents sur la carte (M10 ; aucun en basse). @returns {MapLabels} */
+  get mapLabels() {
+    return /** @type {MapLabels} */ (this._object('mapLabels'));
+  }
+
+  /** Vrai entre enterMapMode() et exitMapMode(). */
+  get mapMode() {
+    return this._map !== null;
+  }
+
+  /** OrbitControls du mode carte (réglages fins, clavier), ou null hors de ce mode. */
+  get mapControls() {
+    return this._map?.controls ?? null;
+  }
+
   /**
    * Crée les objets demandés et compile leurs shaders (à appeler au montage d'une page, avant la
-   * première séquence). Les étiquettes préparent aussi leur police.
-   * @param {string[]} [names] noms parmi paper, probe, threads, capsule, labels, pdfPage, thresholdRing
+   * première séquence). Les étiquettes préparent aussi leur police, le logo son masque.
+   * @param {string[]} [names] noms parmi paper, probe, threads, capsule, labels, pdfPage, thresholdRing,
+   *   logoStars, mapLabels ; « fracture » compile en plus le verre des éclats du prisme (M9)
    * @returns {Promise<void>}
    */
   async prepare(names = Object.keys(LAZY_OBJECTS)) {
     if (!this.ready) return;
     const objects = names.filter((n) => Object.hasOwn(LAZY_OBJECTS, n)).map((n) => this._object(n));
-    await Promise.all(
-      objects.map((object) =>
-        Promise.all([
-          this.renderer.compileAsync(object.object3d, this.camera, this.scene),
-          /** @type {any} */ (object).prepare?.(),
-        ]),
-      ),
+    const tasks = objects.map((object) =>
+      Promise.all([
+        this.renderer.compileAsync(object.object3d, this.camera, this.scene),
+        /** @type {any} */ (object).prepare?.(),
+      ]),
     );
+    if (names.includes('fracture')) tasks.push(this._compileHidden(this.prism.shards));
+    await Promise.all(tasks);
+  }
+
+  // --- Mode carte (M10) ---
+
+  /**
+   * Mode carte : la caméra passe à OrbitControls (orbite libre autour de la galaxie, amortissement, limites
+   * de zoom et de déplacement), le canvas reçoit les pointeurs (classe `world-map` sur <html>), les noms des
+   * documents apparaissent, un clic sur une étoile visible appelle `onStarClick(chunkId)`.
+   * Un second appel met seulement à jour le rappel.
+   * @param {{controlsElement?: HTMLElement, onStarClick?: ((chunkId: number) => void) | null,
+   *   names?: boolean, minDistance?: number, maxDistance?: number}} [options] controlsElement : élément qui
+   *   reçoit les gestes (le canvas par défaut) ; names : noms des documents en 3D (vrai par défaut)
+   * @returns {OrbitControls | null} null si le monde n'est pas prêt
+   */
+  enterMapMode({
+    controlsElement = this.canvas,
+    onStarClick = null,
+    names = true,
+    minDistance = 4,
+    maxDistance = 46,
+  } = {}) {
+    if (!this.ready) return null;
+    if (this._map) {
+      this._map.onStarClick = onStarClick;
+      return this._map.controls;
+    }
+    this.cameraRig.stop();
+    const camera = this.camera;
+    // Pas de décalage de film : la cible de l'orbite est au centre de l'image.
+    camera.filmOffset = 0;
+    camera.updateProjectionMatrix();
+    const controls = new OrbitControls(camera, controlsElement);
+    controls.target.copy(this.cameraRig.target);
+    controls.enableDamping = !this.reducedMotion;
+    controls.dampingFactor = 0.08;
+    controls.rotateSpeed = 0.6;
+    controls.zoomSpeed = 0.8;
+    controls.minDistance = minDistance;
+    controls.maxDistance = maxDistance;
+    controls.maxTargetRadius = 14;
+    controls.minPolarAngle = Math.PI * 0.08;
+    controls.maxPolarAngle = Math.PI * 0.92;
+    // Curseur main ouverte, fermée pendant le glisser (posé par OrbitControls, retiré à dispose()).
+    controls.cursorStyle = 'grab';
+    controls.update();
+
+    /** @type {Array<() => void>} */
+    const offs = [];
+    const map = { controls, onStarClick, names, offs, flight: /** @type {gsap.core.Tween | null} */ (null) };
+    this._map = map;
+    // Un geste de l'utilisateur interrompt un centrage en cours.
+    const onStart = () => {
+      map.flight?.kill();
+      map.flight = null;
+    };
+    controls.addEventListener('start', onStart);
+    offs.push(() => controls.removeEventListener('start', onStart));
+    this._listenClicks(controlsElement, offs);
+    document.documentElement.classList.add(MAP_CLASS);
+
+    if (names) {
+      const labels = this.mapLabels;
+      labels.setDocuments(this.galaxy.documents, { space: this.galaxy.object3d });
+      labels.show();
+    }
+    return controls;
+  }
+
+  /**
+   * Fin du mode carte : la caméra garde sa pose (la transition suivante part de là), le canvas ne reçoit
+   * plus les pointeurs, filtres et mise en avant sont retirés.
+   * @param {{station?: string}} [options] station : y aller ensuite (vol, ou fondu en mouvement réduit)
+   */
+  exitMapMode({ station } = {}) {
+    const map = this._map;
+    if (!map) return;
+    this._map = null;
+    map.flight?.kill();
+    for (const off of map.offs) off();
+    this.cameraRig.position.copy(this.camera.position);
+    this.cameraRig.target.copy(map.controls.target);
+    this.cameraRig.frameX = 0;
+    map.controls.dispose();
+    document.documentElement.classList.remove(MAP_CLASS);
+    if ('mapLabels' in this.lazyObjects()) this.mapLabels.hide(0.2);
+    this.galaxy.focusDocument(null);
+    this.galaxy.setTypeFilter(null);
+    if (station) this.cameraRig.goTo(station);
+  }
+
+  /**
+   * Mode carte : centre l'orbite sur un point (centre d'une constellation, Galaxy.focusDocument) en gardant
+   * la direction de vue. Sans vol en mouvement réduit.
+   * @param {import('three').Vector3} point coordonnées du monde
+   * @param {{distance?: number, duration?: number}} [options]
+   * @returns {Promise<void>} résolue à l'arrivée, ou à l'interruption (geste de l'utilisateur)
+   */
+  mapFlyTo(point, { distance = 9, duration = 1.2 } = {}) {
+    const map = this._map;
+    if (!map || !point) return Promise.resolve();
+    map.flight?.kill();
+    const { controls } = map;
+    const fromTarget = controls.target.clone();
+    const fromPosition = this.camera.position.clone();
+    const dir = fromPosition.clone().sub(fromTarget);
+    if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1);
+    dir.normalize();
+    const toTarget = point.clone();
+    const toPosition = point.clone().addScaledVector(dir, distance);
+    if (this.reducedMotion || duration <= 0) {
+      controls.target.copy(toTarget);
+      this.camera.position.copy(toPosition);
+      controls.update();
+      if (this.frozen) this.renderFrame(0);
+      return Promise.resolve();
+    }
+    const proxy = { k: 0 };
+    return new Promise((resolve) => {
+      map.flight = gsap.to(proxy, {
+        k: 1,
+        duration,
+        ease: EASES.prismOut,
+        onUpdate: () => {
+          controls.target.lerpVectors(fromTarget, toTarget, proxy.k);
+          this.camera.position.lerpVectors(fromPosition, toPosition, proxy.k);
+        },
+        onComplete: () => {
+          map.flight = null;
+          resolve();
+        },
+        onInterrupt: () => resolve(),
+      });
+    });
   }
 
   /**
@@ -282,6 +457,8 @@ export class World {
     if (!this.ready) return;
     this.loop.reducedMotion = reduced;
     this.cameraRig.setReducedMotion(reduced);
+    // Orbite de la carte : pas d'inertie en mouvement réduit.
+    if (this._map) this._map.controls.enableDamping = !reduced;
     for (const object of this.objects) object.setReducedMotion?.(reduced);
   }
 
@@ -400,6 +577,9 @@ export class World {
       sampled: this.galaxy.sampled,
       documents: this.galaxy.documents.length,
       prism: this.prism.state,
+      shatter: this.prism.shatter,
+      morph: this.galaxy.morph,
+      mapMode: this.mapMode,
       objects: this.lazyObjects(),
     };
   }
@@ -420,6 +600,7 @@ export class World {
     this._frameListeners.clear();
     gsap.killTweensOf(this.canvas);
     this.canvas.style.opacity = '';
+    if (this._map) this.exitMapMode();
     this.cameraRig?.dispose();
     for (const object of this.objects) object.dispose();
     this.objects = [];
@@ -455,7 +636,8 @@ export class World {
 
   _frame(dt, t, frameMs) {
     this.renderer.info.reset();
-    this.cameraRig.update(dt, t);
+    if (this._map) this._map.controls.update(dt);
+    else this.cameraRig.update(dt, t);
     for (const object of this.objects) object.update(dt, t);
     this.postfx.render(dt);
     if (frameMs > 0) {
@@ -482,8 +664,72 @@ export class World {
     });
     add(this.canvas, 'webglcontextrestored', () => this._restore());
 
-    this._offs.push(on('navigate', ({ page }) => this.cameraRig.goTo(stationFor(page))));
-    this._offs.push(on('galaxy', (data) => this.galaxy.setData(data)));
+    this._offs.push(
+      on('navigate', ({ page }) => {
+        const station = stationFor(page);
+        if (this._map) {
+          // La page carte garde son orbite ; toute autre page rend la caméra aux stations.
+          if (station === 'map') return;
+          this.exitMapMode();
+        }
+        this.cameraRig.goTo(station);
+      }),
+    );
+    this._offs.push(
+      on('galaxy', (data) => {
+        this.galaxy.setData(data);
+        if (this._map?.names) {
+          this.mapLabels.setDocuments(this.galaxy.documents, { space: this.galaxy.object3d });
+          this.mapLabels.show(0);
+        }
+      }),
+    );
+  }
+
+  /**
+   * Compile un objet caché (éclats du prisme) : visible le temps de l'appel synchrone de compile().
+   * @param {import('three').Object3D} object3d
+   */
+  async _compileHidden(object3d) {
+    const visible = object3d.visible;
+    object3d.visible = true;
+    const compiling = this.renderer.compileAsync(object3d, this.camera, this.scene);
+    object3d.visible = visible;
+    await compiling;
+  }
+
+  /**
+   * Clics sur la carte (pas les glisser de l'orbite) : étoile visible sous le pointeur.
+   * @param {HTMLElement} element
+   * @param {Array<() => void>} offs
+   */
+  _listenClicks(element, offs) {
+    /** @type {{x: number, y: number, t: number} | null} */
+    let down = null;
+    const onDown = (event) => {
+      down =
+        event.isPrimary && event.button === 0
+          ? { x: event.clientX, y: event.clientY, t: performance.now() }
+          : null;
+    };
+    const onUp = (event) => {
+      const start = down;
+      down = null;
+      if (!start || !event.isPrimary || !this._map?.onStarClick) return;
+      const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+      if (moved > CLICK_SLOP_PX || performance.now() - start.t > CLICK_MAX_MS) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const ndcX = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ndcY = -((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      const chunkId = this.galaxy.pickStar(ndcX, ndcY);
+      if (chunkId !== null) this._map.onStarClick(chunkId);
+    };
+    element.addEventListener('pointerdown', onDown);
+    element.addEventListener('pointerup', onUp);
+    offs.push(() => {
+      element.removeEventListener('pointerdown', onDown);
+      element.removeEventListener('pointerup', onUp);
+    });
   }
 
   /** Contexte restauré : three recrée ses ressources ; l'environnement PMREM et le composer sont refaits. */

@@ -7,6 +7,7 @@
  *   dans un état donné sans séquence. Ils posent les paramètres publics des objets, jamais leurs uniforms.
  *
  * Exemple : /fx-lab.php?preset=onde&quality=haute&data=demo&seed=1&t=2&freeze=1
+ * Palier 4 : fracture, reassemble (M9), finale-logo et carte (M10 ; data=demo20k pour 20 000 étoiles).
  * Les données viennent des fixtures de lab/fixtures/ (inventées, annoncées comme exemples).
  */
 import { Vector3 } from 'three';
@@ -229,6 +230,54 @@ export const PRESETS = Object.freeze({
     },
   },
 
+  // --- M9 : panne ---
+  fracture: {
+    title: 'M9 · prisme fracturé : éclats écartés, lueur rouge, brouillage',
+    station: 'lab-prism',
+    galaxy: { opacity: 0.85 },
+    setup(world) {
+      world.prism.shatter = 1;
+      world.prism.alertGlow = 1;
+      world.postfx.setGlitch(0.7);
+    },
+  },
+  reassemble: {
+    title: 'M9 · recomposition à mi-course (le secours répond)',
+    station: 'lab-prism',
+    galaxy: { opacity: 0.85 },
+    setup(world) {
+      world.prism.shatter = 0.35;
+      world.prism.alertGlow = 0.25;
+      world.postfx.setGlitch(0.15);
+    },
+  },
+
+  // --- M10 : finale et carte ---
+  'finale-logo': {
+    title: 'M10 · finale : les étoiles forment le logo TEKKOS',
+    station: 'lab-galaxy',
+    async setup(world) {
+      const { galaxy, logoStars } = world;
+      await logoStars.prepare();
+      // Logo au-dessus du prisme : les étoiles (additives, sans profondeur) ne le masquent pas.
+      galaxy.setMorphTargets(logoStars.getTargets(galaxy.morphCapacity, { distance: 16, offsetY: 0.2 }));
+      galaxy.morph = 1;
+    },
+  },
+  carte: {
+    title: 'M10 · carte : orbite libre, noms des documents, clic sur une étoile',
+    station: 'map',
+    setup(world) {
+      world.enterMapMode({
+        onStarClick: (chunkId) => {
+          const status = document.querySelector('[data-lab-status]');
+          if (status) status.textContent = `Étoile cliquée : passage ${chunkId}.`;
+        },
+      });
+      return world.mapLabels.whenReady();
+    },
+  },
+
   // --- Mesure : tous les objets actifs en même temps (pire cas pour les budgets §4.8) ---
   charge: {
     title: 'Budget · onde + top-K + fils + étiquettes + capsule + anneau + feuille',
@@ -336,7 +385,15 @@ export async function loadFixtures(names) {
 
 /** @param {World} world */
 function resetObjects(world) {
+  if (world.mapMode) world.exitMapMode();
   const created = world.lazyObjects();
+  if ('mapLabels' in created) world.mapLabels.clear();
+  world.galaxy.setMorphTargets(null);
+  world.galaxy.morph = 0;
+  world.galaxy.setTypeFilter(null, { duration: 0 });
+  world.galaxy.focusDocument(null, { duration: 0 });
+  world.prism.resetFracture();
+  world.postfx?.setGlitch(0);
   if ('paper' in created) world.paper.reset();
   if ('probe' in created) world.probe.reset();
   if ('threads' in created) world.threads.clear();

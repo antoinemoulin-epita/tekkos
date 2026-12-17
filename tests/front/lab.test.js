@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { readLabParams } from '../../front/src/lab/fx-lab.js';
+import { largeGalaxy, readLabParams } from '../../front/src/lab/fx-lab.js';
+import demo from '../../front/src/lab/fixtures/demo-galaxy.json';
 import { PRESETS, presetId } from '../../front/src/lab/presets.js';
 import { stationFor, STATIONS } from '../../front/src/world/camera-rig.js';
 
@@ -76,5 +77,20 @@ describe('préréglages et stations', () => {
     expect(stationFor('galaxy')).toBe('map');
     expect(stationFor('profile')).toBe('default');
     expect(stationFor(null)).toBe('default');
+  });
+});
+
+describe('galaxie de 20 000 étoiles (data=demo20k)', () => {
+  it('accepte demo20k et fabrique 80 documents, 20 000 passages, identifiants uniques', () => {
+    expect(params('{"data":"demo20k"}').data).toBe('demo20k');
+    const data = largeGalaxy(demo, 80, 20000);
+    expect(data.example).toBe(true);
+    expect(data.documents).toHaveLength(80);
+    expect(data.stars).toHaveLength(20000);
+    expect(new Set(data.stars.map((s) => s.chunk_id)).size).toBe(20000);
+    expect(new Set(data.documents.map((d) => d.id)).size).toBe(80);
+    const ids = new Set(data.documents.map((d) => d.id));
+    expect(data.stars.every((s) => ids.has(s.document_id))).toBe(true);
+    expect(largeGalaxy(demo, 80, 20000)).toEqual(data);
   });
 });

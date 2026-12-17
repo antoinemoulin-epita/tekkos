@@ -1,22 +1,60 @@
 // Étiquettes (troika remplacé par une doublure), recherche du passage dans un PDF, page de la source.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Mesh, Vector3 } from 'three';
+import { Mesh, PerspectiveCamera, Vector3 } from 'three';
 
 // Appels de configureTextBuilder relevés hors des vi.fn() (remis à zéro entre les tests).
 const troikaConfig = vi.hoisted(() => []);
 
 vi.mock('troika-three-text', async () => {
   const { Mesh: BaseMesh } = await import('three');
+  // Comme troika 0.54 : sync() n'appelle son rappel que s'il y a quelque chose à mettre en page.
   class Text extends BaseMesh {
     constructor() {
       super();
-      this.text = '';
-      this.sync = vi.fn((callback) => callback?.());
+      this._text = '';
+      this._needsSync = true;
+      this._isSyncing = false;
+      this.sync = vi.fn((callback) => {
+        if (!this._needsSync) return;
+        this._needsSync = false;
+        callback?.();
+        this.dispatchEvent({ type: 'synccomplete' });
+      });
       this.dispose = vi.fn();
+    }
+    get text() {
+      return this._text;
+    }
+    set text(value) {
+      if (value === this._text) return;
+      this._text = value;
+      this._needsSync = true;
+    }
+  }
+  class BatchedText extends Text {
+    constructor() {
+      super();
+      this.members = new Set();
+      this.sync = vi.fn((callback) => {
+        for (const member of this.members) member.sync();
+        callback?.();
+      });
+    }
+    add(...objects) {
+      for (const object of objects) {
+        if (object instanceof Text) this.members.add(object);
+        else super.add(object);
+      }
+      return this;
+    }
+    remove(...objects) {
+      for (const object of objects) this.members.delete(object);
+      return this;
     }
   }
   return {
     Text,
+    BatchedText,
     configureTextBuilder: (config) => troikaConfig.push(config),
     preloadFont: vi.fn((_options, callback) => callback()),
   };
@@ -33,8 +71,10 @@ vi.mock('../../front/src/objects/pdf-render.js', () => ({
   releasePdf: vi.fn(),
 }));
 
-const { formatDistance, sanitizeLabelText, monoFontUrl } = await import('../../front/src/objects/text.js');
+const { formatDistance, sanitizeLabelText, sanitizeTitleText, monoFontUrl } =
+  await import('../../front/src/objects/text.js');
 const { Labels } = await import('../../front/src/objects/Labels.js');
+const { MapLabels } = await import('../../front/src/objects/MapLabels.js');
 const pdfText = await import('../../front/src/objects/pdf-text.js');
 const { PdfPage, NOT_LOCATED } = await import('../../front/src/objects/PdfPage.js');
 const { typesetPage } = await import('../../front/src/objects/page-canvas.js');
@@ -76,6 +116,21 @@ describe('étiquettes de distance', () => {
     return expect(labels.whenReady()).resolves.toBeUndefined();
   });
 
+  it('whenReady() se résout même quand une étiquette réutilisée garde le même texte', async () => {
+    const labels = new Labels({ quality: 'haute' });
+    const items = [{ position: new Vector3(), distance: 0.43 }];
+    labels.setLabels(items);
+    await labels.whenReady();
+    // Même texte « 0,43 » : troika ne resynchronise pas et n'appelle pas le rappel de sync().
+    labels.setLabels(items);
+    expect(labels.items[0].text._needsSync).toBe(false);
+    const outcome = await Promise.race([
+      labels.whenReady().then(() => 'prêt'),
+      new Promise((resolve) => setTimeout(() => resolve('bloqué'), 50)),
+    ]);
+    expect(outcome).toBe('prêt');
+  });
+
   it('n’affiche aucune étiquette 3D en basse', () => {
     const labels = new Labels({ quality: 'basse' });
     expect(labels.setLabels([{ position: new Vector3(), distance: 0.4 }])).toBe(0);
@@ -92,6 +147,93 @@ describe('étiquettes de distance', () => {
     const material = vi.spyOn(labels.baseMaterial, 'dispose');
     labels.dispose();
     expect(material).toHaveBeenCalled();
+  });
+});
+
+describe('noms des documents sur la carte (M10)', () => {
+  const documents = [
+    { id: 1, title: 'Exemple · Contrat d’entretien “annuel”', type: 'pdf', center: [0, 0, 9] },
+    { id: 2, title: 'Notes 漢字 de réunion', type: 'txt', center: [3, 3, 6] },
+    {
+      id: 3,
+      title: 'Un titre beaucoup trop long pour tenir sur la carte des documents',
+      type: 'docx',
+      center: [0, 0, -9],
+    },
+  ];
+
+  it('nettoie les titres : apostrophes, caractères hors police, coupe avec « … »', () => {
+    expect(sanitizeTitleText('Contrat d’entretien “annuel”')).toBe('Contrat d\'entretien "annuel"');
+    expect(sanitizeTitleText('Notes 漢字 de réunion')).toBe('Notes de réunion');
+    const long = sanitizeTitleText('x'.repeat(60), 34);
+    expect([...long]).toHaveLength(34);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('pose un nom par document dans un seul BatchedText (un appel de dessin)', async () => {
+    const names = new MapLabels({ quality: 'haute' });
+    expect(names.setDocuments(documents)).toBe(3);
+    expect(names.batch.members.size).toBe(3);
+    expect(names.object3d.children).toEqual([names.batch]);
+    expect(names.items[0].text.font).toBe(monoFontUrl);
+    expect(names.items[0].text.text).toBe('Exemple · Contrat d\'entretien "annuel"');
+    // Décalé vers l'extérieur de la coquille.
+    expect(names.items[0].local.z).toBeGreaterThan(9);
+    await expect(names.whenReady()).resolves.toBeUndefined();
+    // Nouveau jeu de documents : les anciens membres sont retirés et libérés.
+    const old = names.items[0].text;
+    names.setDocuments(documents.slice(0, 1));
+    expect(old.dispose).toHaveBeenCalled();
+    expect(names.batch.members.size).toBe(1);
+  });
+
+  it('estompe les types filtrés et les documents hors de la mise en avant', () => {
+    const camera = new PerspectiveCamera(40, 16 / 9, 0.1, 200);
+    camera.position.set(0, 0, 20);
+    camera.updateMatrixWorld();
+    const names = new MapLabels({ quality: 'haute', camera });
+    names.setDocuments(documents);
+    names.opacity = 1;
+    names.setTypeFilter(['pdf']);
+    names.focus(1);
+    for (let i = 0; i < 60; i++) names.update(1 / 60);
+    expect(names.items[0].text.fillOpacity).toBeGreaterThan(0.2);
+    expect(names.items[1].text.fillOpacity).toBeLessThan(0.01);
+    expect(names.items[1].text.visible).toBe(false);
+    expect(names.items[0].text.quaternion.equals(camera.quaternion)).toBe(true);
+    // Constellation de la face cachée (derrière l'horizon de la coquille) : nom effacé.
+    expect(names.items[2].text.fillOpacity).toBeLessThan(0.01);
+  });
+
+  it('deux noms superposés à l’écran : le plus proche garde sa place', () => {
+    const camera = new PerspectiveCamera(40, 16 / 9, 0.1, 200);
+    camera.position.set(0, 0, 30);
+    camera.updateMatrixWorld();
+    const names = new MapLabels({ quality: 'haute', camera });
+    names.setDocuments([
+      { id: 1, title: 'Loin', type: 'pdf', center: [0, 0, 4] },
+      { id: 2, title: 'Près', type: 'pdf', center: [0, 0, 9] },
+    ]);
+    names.opacity = 1;
+    for (let i = 0; i < 60; i++) names.update(1 / 60);
+    expect(names.items[1].text.fillOpacity).toBeGreaterThan(0.5);
+    expect(names.items[0].text.fillOpacity).toBeLessThan(0.01);
+    // Mise en avant : le document choisi passe devant.
+    names.focus(1);
+    for (let i = 0; i < 60; i++) names.update(1 / 60);
+    expect(names.items[0].text.fillOpacity).toBeGreaterThan(0.5);
+  });
+
+  it('aucun nom 3D en basse ; dispose() libère lot, membres et matériau', () => {
+    expect(new MapLabels({ quality: 'basse' }).setDocuments(documents)).toBe(0);
+    const names = new MapLabels({ quality: 'haute' });
+    names.setDocuments(documents);
+    const member = names.items[0].text;
+    const spies = [vi.spyOn(names.material, 'dispose')];
+    names.dispose();
+    expect(member.dispose).toHaveBeenCalled();
+    expect(names.batch.dispose).toHaveBeenCalled();
+    for (const spy of spies) expect(spy).toHaveBeenCalled();
   });
 });
 
@@ -226,6 +368,44 @@ describe('PdfPage', () => {
     expect(second).toHaveBeenCalled();
     expect(p.isOpen).toBe(false);
     expect(p.object3d.visible).toBe(false);
+  });
+
+  it('anime opacité et surlignage ; le masque du passage est libéré avec la page', async () => {
+    // jsdom n'a pas de canvas 2D : contexte factice pour dessiner le masque.
+    const fillRect = vi.fn();
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(/** @type {any} */ ({ fillRect, fillStyle: '' }));
+    renderPassagePage.mockResolvedValue({
+      canvas: { width: 1024, height: 1325 },
+      page: 1,
+      highlights: [
+        [0.1, 0.2, 0.8, 0.23],
+        [0.1, 0.24, 0.6, 0.27],
+      ],
+    });
+    const p = page();
+    expect(p.highlight).toBe(1);
+    await p.open({ type: 'pdf', fileUrl: '/file.php?doc=1', text: 'passage' });
+    expect(p.highlightCount).toBe(2);
+    expect(p.mask).not.toBeNull();
+    expect(p.material.uniforms.uMask.value).toBe(p.mask);
+    // Fond noir puis deux rectangles blancs.
+    expect(fillRect).toHaveBeenCalledTimes(3);
+    p.highlight = 0.4;
+    expect(p.material.uniforms.uHighlight.value).toBeCloseTo(0.4);
+    p.highlight = 3;
+    expect(p.highlight).toBe(1);
+    p.opacity = 0.5;
+    expect(p.material.uniforms.uOpacity.value).toBe(0.5);
+    p.update(1 / 60);
+    expect(p.opacity).toBe(0.5);
+    const mask = vi.spyOn(p.mask, 'dispose');
+    p.reset();
+    expect(mask).toHaveBeenCalled();
+    expect(p.mask).toBeNull();
+    expect(p.highlightCount).toBe(0);
+    getContext.mockRestore();
   });
 
   it('dispose() libère géométrie et matériau', () => {

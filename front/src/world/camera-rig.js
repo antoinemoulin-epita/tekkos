@@ -3,6 +3,9 @@
  * Transition douce (courbe « prism.out ») à chaque tekkos:navigate ; en mouvement réduit, fondu court
  * (≤ 200 ms) puis saut, sans vol de caméra. Légère dérive d'ambiance, figée en mouvement réduit.
  *
+ * API des séquences : goTo(station), focusOn(point), pose(position, target), release() et stop() (arrêt
+ * sur place d'une transition, avant d'animer position, target et frameX à la main).
+ *
  * Cadrage : `frameX` place la cible à gauche ou à droite de l'écran (−1 à 1, en coordonnées d'écran)
  * par un décalage de film (filmOffset), sans tourner la caméra. Il s'annule sur écran étroit, où le
  * contenu occupe toute la largeur.
@@ -78,6 +81,9 @@ export class CameraRig {
     this._progress = { p: 1 };
     /** @type {gsap.core.Tween | null} */
     this._tween = null;
+    /** Numéro de la dernière transition demandée (une transition remplacée n'écrit plus la pose). */
+    this._travelId = 0;
+    this._fading = false;
     this._aspect = camera.aspect;
     this._apply(STATIONS.default);
   }
@@ -109,6 +115,38 @@ export class CameraRig {
   /** Revient à la station courante (après focusOn). */
   release(options = {}) {
     return this.goTo(this.station, options);
+  }
+
+  /**
+   * Pose quelconque (position et point visé), atteinte par un vol, ou par un fondu en mouvement réduit.
+   * La station courante ne change pas : release() y ramène.
+   * @param {Vector3 | [number, number, number]} position
+   * @param {Vector3 | [number, number, number]} target
+   * @param {{duration?: number, frameX?: number, immediate?: boolean}} [options] duration 0 ou immediate :
+   *   saut sans transition ; frameX : cadrage horizontal (défaut : le cadrage courant)
+   * @returns {Promise<void>} résolue à l'arrivée, ou quand la transition est interrompue (stop, goTo…)
+   */
+  pose(position, target, { duration = 1, frameX = this.frameX, immediate = false } = {}) {
+    const p = Array.isArray(position) ? position : position.toArray();
+    const q = Array.isArray(target) ? target : target.toArray();
+    return this._travel(p, q, frameX, { duration, immediate });
+  }
+
+  /**
+   * Arrête sur place toute transition en cours (goTo, focusOn, pose) : la caméra garde la pose atteinte
+   * à cet instant, la promesse de la transition est résolue. Sans effet s'il n'y a pas de transition.
+   * Les séquences l'appellent avant d'animer elles-mêmes position, target et frameX.
+   */
+  stop() {
+    // Un fondu de mouvement réduit en cours ne fera pas son saut.
+    this._travelId++;
+    this._tween?.kill();
+    this._tween = null;
+  }
+
+  /** Vrai pendant une transition (vol ou fondu). */
+  get moving() {
+    return this._tween !== null || this._fading;
   }
 
   /** @param {boolean} reduced */
@@ -143,8 +181,7 @@ export class CameraRig {
   }
 
   dispose() {
-    this._tween?.kill();
-    this._tween = null;
+    this.stop();
   }
 
   // --- Interne ---
@@ -158,12 +195,15 @@ export class CameraRig {
   _travel(position, target, frameX, { duration, immediate }) {
     this._tween?.kill();
     this._tween = null;
+    const id = ++this._travelId;
     const to = this._to;
     to.position.fromArray(position);
     to.target.fromArray(target);
     to.frameX = frameX;
 
     const snap = () => {
+      // Transition remplacée ou arrêtée (stop) pendant le fondu : pas de saut.
+      if (id !== this._travelId) return;
       this.position.copy(to.position);
       this.target.copy(to.target);
       this.frameX = to.frameX;
@@ -172,7 +212,12 @@ export class CameraRig {
       snap();
       return Promise.resolve();
     }
-    if (this.reducedMotion) return this.fade(snap);
+    if (this.reducedMotion) {
+      this._fading = true;
+      return this.fade(snap).finally(() => {
+        if (id === this._travelId) this._fading = false;
+      });
+    }
 
     const from = this._from;
     from.position.copy(this.position);

@@ -17,6 +17,14 @@
  *   (setShockOrigin, shockRadius, shockWidth, shockGlow) colore les étoiles en passant ; `ignite`
  *   allume le top-K rang par rang ; highlight() et pickHit() relient étoiles et citations.
  * Aucun de ces réglages n'ajoute d'appel de dessin : tout passe par les uniforms et deux attributs.
+ *
+ * Palier 4 (M10) :
+ * - finale : morphTo(targets) fait migrer les étoiles (puis la poussière) vers les points du logo
+ *   (LogoStars.getTargets), morphBack() les ramène exactement à leur place ; `morph` (0 à 1) est animable ;
+ * - carte : setTypeFilter(types), focusDocument(id) (constellation mise en avant, renvoie son centre) et
+ *   pickStar() (étoile visible sous un point de l'écran, pour le clic).
+ * Un rechargement des données (setData) pendant l'arrivée de M4 garde cachées les étoiles pas encore
+ * arrivées.
  */
 import {
   AdditiveBlending,
@@ -33,8 +41,9 @@ import vertexShader from '../shaders/galaxy.vert.glsl';
 import fragmentShader from '../shaders/galaxy.frag.glsl';
 import { DUST_TYPE, dustField, layoutConstellations, layoutDocument } from '../world/layout.js';
 import { PALETTE } from '../world/palette.js';
-import { mulberry32 } from '../world/rng.js';
+import { hash01, mulberry32 } from '../world/rng.js';
 import { pointScale } from '../world/screen.js';
+import { easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
 const DUST_COUNT = Object.freeze({ ultra: 2400, haute: 1600, basse: 700, repli: 0 });
 const STAR_CAP = Object.freeze({ ultra: 20000, haute: 20000, basse: 8000, repli: 0 });
@@ -58,8 +67,15 @@ const DEFAULT_THRESHOLD = 0.5;
 const IGNITE_ALL = 99;
 /** Rayon de capture de pickHit(), en pixels CSS. */
 const PICK_RADIUS = 22;
+/** Rayon de capture de pickStar() (carte), en pixels CSS. */
+const PICK_STAR_RADIUS = 14;
+/** Types de documents filtrables, dans l'ordre de leur code (aType). */
+export const STAR_TYPES = Object.freeze(['pdf', 'docx', 'txt']);
+/** Indice « aucune » pour uFocusRange (hors du tampon). */
+const NO_INDEX = -10;
 
 const _v = new Vector3();
+const _right = new Vector3();
 const _origin = new Vector3();
 const _inverse = new Matrix4();
 
@@ -87,6 +103,18 @@ export class Galaxy {
     this._hitRanks = new Map();
     this._birth = 1;
     this._birthTail = 0.1;
+    /** @type {{chunkIds: number[], documentId: number} | null} étoiles de M4 pas encore toutes arrivées */
+    this._pendingBirth = null;
+    this._morph = new Ramp(0);
+    /** @type {Float32Array | null} points du logo (monde) de la finale en cours */
+    this._morphTargets = null;
+    this._morphAssigned = 0;
+    this._typeMask = STAR_TYPES.map(() => new Ramp(1));
+    this._focus = new Ramp(0);
+    /** @type {number | null} */
+    this._focusId = null;
+    /** @type {Map<number, [number, number]> | null} indices [début, fin[ des étoiles de chaque document */
+    this._ranges = null;
     this.camera = ctx.camera ?? null;
     this._viewW = 1280;
     this._viewH = 720;
@@ -112,6 +140,10 @@ export class Galaxy {
         uIgnite: { value: IGNITE_ALL },
         uHighlight: { value: 0 },
         uBirth: { value: 1.1 },
+        uMorph: { value: 0 },
+        uTypeMask: { value: new Vector3(1, 1, 1) },
+        uFocus: { value: 0 },
+        uFocusRange: { value: new Vector3(NO_INDEX, NO_INDEX, NO_INDEX) },
         uColors: {
           value: [
             new Color(PALETTE.pdf),
@@ -212,7 +244,41 @@ export class Galaxy {
   set birth(value) {
     this._birth = Math.max(0, Math.min(1, value));
     if (this._birth < 1) this._birthTail = 0;
+    // Toutes arrivées : un rechargement des données n'a plus rien à cacher.
+    else this._pendingBirth = null;
     this.material.uniforms.uBirth.value = this._birth + this._birthTail;
+  }
+
+  /**
+   * Finale (M10) : 0, chaque point à sa place ; 1, les points désignés par setMorphTargets() sur le logo,
+   * les autres estompés. Départs échelonnés de gauche à droite.
+   */
+  get morph() {
+    return this._morph.value;
+  }
+  set morph(value) {
+    this._morph.set(Math.max(0, Math.min(1, value)));
+    this.material.uniforms.uMorph.value = this._morph.value;
+  }
+
+  /** Nombre de points qui peuvent rejoindre le logo (étoiles réelles, puis poussière ; pas les ancres). */
+  get morphCapacity() {
+    return this.layout.count + (this._dust?.seeds.length ?? 0);
+  }
+
+  /** Nombre de points désignés pour la finale en cours (0 sans finale). */
+  get morphAssigned() {
+    return this._morphAssigned;
+  }
+
+  /** Types visibles sur la carte (tous par défaut). */
+  get typeFilter() {
+    return STAR_TYPES.filter((_, i) => this._typeMask[i].to > 0.5);
+  }
+
+  /** Document mis en avant (focusDocument), ou null. */
+  get focusedDocument() {
+    return this._focusId;
   }
 
   /** Top-K courant (chunk_id dans l'ordre des rangs). */
@@ -249,11 +315,20 @@ export class Galaxy {
    * @returns {{count: number, total: number, sampled: boolean}}
    */
   setData(data) {
+    // Étoiles d'un dépôt encore en route (M4) : elles restent cachées dans les nouvelles données.
+    const pending = this._birth < 1 ? this._pendingBirth : null;
+    const birth = this._birth;
     this._data = data ?? null;
     this._hits = [];
     this._hitRanks = new Map();
     this._rebuild();
-    this.birth = 1;
+    if (pending && this._applyBirthMarks() > 0) {
+      this.birth = birth;
+    } else {
+      this._pendingBirth = null;
+      this._clearBirthMarks();
+      this.birth = 1;
+    }
     return { count: this.count, total: this.total, sampled: this.sampled };
   }
 
@@ -520,6 +595,126 @@ export class Galaxy {
     return target.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
   }
 
+  // --- Finale (M10) ---
+
+  /**
+   * Désigne les points du logo : chaque point du logo reçoit une étoile (puis, s'il en manque, un grain de
+   * poussière), appariés de gauche à droite à l'écran pour un trajet sans croisement brutal. S'il y a plus
+   * d'étoiles que de points, une étoile sur k est prise (les autres s'estompent pendant la finale) ; s'il y
+   * en a moins, une partie régulière des points du logo est gardée. Ne change pas `morph`.
+   * @param {Float32Array | number[] | null} targets positions du monde (x, y, z), LogoStars.getTargets() ;
+   *   null : plus de finale (tous les points à leur place, quelle que soit `morph`)
+   * @returns {number} nombre de points désignés
+   */
+  setMorphTargets(targets) {
+    this._morphTargets = targets && targets.length >= 3 ? Float32Array.from(targets) : null;
+    this._morphAssigned = this._assignMorph();
+    return this._morphAssigned;
+  }
+
+  /**
+   * Finale : les points migrent vers le logo.
+   * @param {Float32Array | number[]} targets positions du monde
+   * @param {{duration?: number}} [options]
+   * @returns {Promise<void>} résolue à l'arrivée (ou si une autre transition de `morph` la remplace)
+   */
+  morphTo(targets, { duration = 2.4 } = {}) {
+    this.setMorphTargets(targets);
+    const done = this._morph.start(1, this.reducedMotion ? 0 : duration, easeInOutCubic);
+    this.material.uniforms.uMorph.value = this._morph.value;
+    return done;
+  }
+
+  /**
+   * Fin de la finale : chaque point revient exactement à sa place, puis les cibles sont oubliées.
+   * @param {{duration?: number}} [options]
+   * @returns {Promise<void>}
+   */
+  async morphBack({ duration = 2 } = {}) {
+    const done = this._morph.start(0, this.reducedMotion ? 0 : duration, easeInOutCubic);
+    this.material.uniforms.uMorph.value = this._morph.value;
+    await done;
+    if (this._morph.value === 0) this.setMorphTargets(null);
+  }
+
+  // --- Carte (M10) ---
+
+  /**
+   * Types de documents visibles (transition de 0,35 s). null : tous ; [] : aucun.
+   * @param {string[] | null} types parmi pdf, docx, txt
+   * @param {{duration?: number}} [options]
+   * @returns {string[]} types visibles
+   */
+  setTypeFilter(types, { duration = 0.35 } = {}) {
+    const wanted = Array.isArray(types) ? new Set(types) : null;
+    STAR_TYPES.forEach((type, i) => {
+      const on = !wanted || wanted.has(type) ? 1 : 0;
+      if (this._typeMask[i].to !== on || this._typeMask[i].value !== on) {
+        this._typeMask[i].start(on, this.reducedMotion ? 0 : duration, easeOutCubic);
+      }
+    });
+    this._applyTypeMask();
+    return this.typeFilter;
+  }
+
+  /**
+   * Met en avant la constellation d'un document (les autres s'atténuent) et renvoie son centre.
+   * @param {number | null} documentId null : plus de mise en avant
+   * @param {{duration?: number}} [options]
+   * @returns {Vector3 | null} centre de la constellation (monde), null si le document est inconnu
+   */
+  focusDocument(documentId, { duration = 0.5 } = {}) {
+    const time = this.reducedMotion ? 0 : duration;
+    const center = documentId === null ? null : this.getDocumentCenter(documentId);
+    this._focusId = center ? documentId : null;
+    if (center) this._applyFocusRange();
+    void this._focus.start(center ? 1 : 0, time, easeOutCubic);
+    this.material.uniforms.uFocus.value = this._focus.value;
+    return center;
+  }
+
+  /**
+   * Étoile visible (type non filtré) sous un point de l'écran : projection de toutes les étoiles réelles,
+   * la plus proche du point dans le rayon de capture. Pas pendant la finale.
+   * @param {number} ndcX coordonnées normalisées (-1 à 1)
+   * @param {number} ndcY
+   * @param {{radius?: number}} [options] rayon de capture en pixels CSS
+   * @returns {number | null} chunk_id, ou null
+   */
+  pickStar(ndcX, ndcY, { radius = PICK_STAR_RADIUS } = {}) {
+    const camera = this.camera;
+    if (!camera || this.layout.count === 0 || this._morph.value > 0) return null;
+    this.object3d.updateWorldMatrix(true, false);
+    const p = this.layout.positions;
+    const types = this.layout.types;
+    const mask = this._typeMask;
+    const halfW = this._viewW / 2;
+    const halfH = this._viewH / 2;
+    const max = radius * radius;
+    let best = -1;
+    let bestD = Infinity;
+    let bestZ = Infinity;
+    for (let i = 0; i < this.layout.count; i++) {
+      if (mask[types[i]]?.value < 0.5) continue;
+      _v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])
+        .applyMatrix4(this.object3d.matrixWorld)
+        .project(camera);
+      if (_v.z < -1 || _v.z > 1) continue;
+      const dx = (_v.x - ndcX) * halfW;
+      const dy = (_v.y - ndcY) * halfH;
+      const d = dx * dx + dy * dy;
+      if (d > max) continue;
+      // Deux étoiles presque superposées à l'écran (écart de moins de 2 px) : la plus proche de la caméra.
+      const tie = Math.abs(Math.sqrt(d) - Math.sqrt(bestD)) < 2;
+      if (best < 0 || (tie ? _v.z < bestZ : d < bestD)) {
+        best = i;
+        bestD = d;
+        bestZ = _v.z;
+      }
+    }
+    return best >= 0 ? this.layout.chunkIds[best] : null;
+  }
+
   // --- Cycle de vie ---
 
   /**
@@ -539,12 +734,18 @@ export class Galaxy {
    * @param {number} t temps de mouvement (s), figé en mouvement réduit
    */
   update(dt, t) {
-    this.material.uniforms.uTime.value = t;
+    const u = this.material.uniforms;
+    u.uTime.value = t;
     this.object3d.rotation.y = t * SPIN;
     if (this._birth >= 1 && this._birthTail < 0.1) {
       this._birthTail = Math.min(0.1, this._birthTail + dt * 0.2);
-      this.material.uniforms.uBirth.value = 1 + this._birthTail;
+      u.uBirth.value = 1 + this._birthTail;
     }
+    if (this._morph.step(dt)) u.uMorph.value = this._morph.value;
+    let typeChanged = false;
+    for (const ramp of this._typeMask) typeChanged = ramp.step(dt) || typeChanged;
+    if (typeChanged) this._applyTypeMask();
+    if (this._focus.step(dt)) u.uFocus.value = this._focus.value;
   }
 
   /** @param {string} level */
@@ -586,8 +787,13 @@ export class Galaxy {
     const old = this.object3d.geometry;
     this.object3d.geometry = this._buildGeometry();
     old.dispose();
-    // Le top-K survit à une reconstruction (changement de niveau pendant une réponse).
+    this._ranges = null;
+    // Le top-K, les arrivées de M4 et la finale survivent à une reconstruction (changement de niveau,
+    // données rechargées).
     if (this._hits.length) this.setHits(this._hits);
+    if (this._pendingBirth) this._applyBirthMarks();
+    if (this._morphTargets) this._morphAssigned = this._assignMorph();
+    if (this._focusId !== null) this._applyFocusRange();
   }
 
   /**
@@ -644,20 +850,147 @@ export class Galaxy {
    * @param {boolean} hidden
    */
   _markBirth(chunkIds, documentId, hidden) {
-    const attr = this.object3d.geometry.getAttribute('aBirth');
-    attr.array.fill(0);
     if (hidden && chunkIds.length) {
-      chunkIds.forEach((id, k) => {
-        const i = this.layout.index.get(id);
-        if (i !== undefined) attr.array[i] = (k + 1) / chunkIds.length;
-      });
-      const anchor = this.layout.documents.findIndex((d) => d.id === documentId);
-      if (anchor >= 0) attr.array[this.layout.count + anchor] = 1;
+      this._pendingBirth = { chunkIds: [...chunkIds], documentId };
+      this._applyBirthMarks();
       this.birth = 0;
     } else {
+      this._pendingBirth = null;
+      this._clearBirthMarks();
       this.birth = 1;
     }
+  }
+
+  /**
+   * Écrit aBirth des étoiles de _pendingBirth : de 1/N à 1 dans l'ordre du texte, l'ancre du document à 1.
+   * @returns {number} étoiles trouvées dans la disposition courante
+   */
+  _applyBirthMarks() {
+    const attr = this.object3d.geometry.getAttribute('aBirth');
+    attr.array.fill(0);
+    const pending = this._pendingBirth;
+    let found = 0;
+    if (pending) {
+      const n = pending.chunkIds.length;
+      pending.chunkIds.forEach((id, k) => {
+        const i = this.layout.index.get(id);
+        if (i === undefined) return;
+        attr.array[i] = (k + 1) / n;
+        found++;
+      });
+      const anchor = this.layout.documents.findIndex((d) => d.id === pending.documentId);
+      if (anchor >= 0 && found > 0) attr.array[this.layout.count + anchor] = 1;
+    }
     attr.needsUpdate = true;
+    return found;
+  }
+
+  _clearBirthMarks() {
+    const attr = this.object3d.geometry.getAttribute('aBirth');
+    attr.array.fill(0);
+    attr.needsUpdate = true;
+  }
+
+  _applyTypeMask() {
+    const m = this._typeMask;
+    this.material.uniforms.uTypeMask.value.set(m[0].value, m[1].value, m[2].value);
+  }
+
+  /** Indices [début, fin[ des étoiles de chaque document (contiguës dans le tampon), calculés à la demande. */
+  _documentRanges() {
+    if (this._ranges) return this._ranges;
+    const docOf = new Map();
+    for (const star of this._data?.stars ?? []) docOf.set(star.chunk_id, star.document_id);
+    /** @type {Map<number, [number, number]>} */
+    const ranges = new Map();
+    const ids = this.layout.chunkIds;
+    for (let i = 0; i < ids.length; i++) {
+      const doc = docOf.get(ids[i]);
+      if (doc === undefined) continue;
+      const range = ranges.get(doc);
+      if (range) range[1] = i + 1;
+      else ranges.set(doc, [i, i + 1]);
+    }
+    this._ranges = ranges;
+    return ranges;
+  }
+
+  _applyFocusRange() {
+    const range = this._focusId === null ? null : this._documentRanges().get(this._focusId);
+    const anchor = this.layout.documents.findIndex((d) => d.id === this._focusId);
+    this.material.uniforms.uFocusRange.value.set(
+      range ? range[0] : NO_INDEX,
+      range ? range[1] : NO_INDEX,
+      anchor >= 0 ? this.layout.count + anchor : NO_INDEX,
+    );
+  }
+
+  /**
+   * Écrit aTarget et aMorph à partir de _morphTargets.
+   * @returns {number} points désignés
+   */
+  _assignMorph() {
+    const geometry = this.object3d.geometry;
+    const aTarget = geometry.getAttribute('aTarget');
+    const aMorph = geometry.getAttribute('aMorph');
+    aMorph.array.fill(0);
+    aMorph.needsUpdate = true;
+    const targets = this._morphTargets;
+    if (!targets) return 0;
+
+    // Points candidats : étoiles réelles, puis poussière (les ancres, trop grosses, s'estompent).
+    const stars = this.layout.count;
+    const dustCount = this._dust?.seeds.length ?? 0;
+    const dustStart = stars + this.layout.documents.length;
+    const wanted = Math.floor(targets.length / 3);
+    const m = Math.min(wanted, stars + dustCount);
+    if (m === 0) return 0;
+    const points = new Uint32Array(m);
+    if (stars >= m) {
+      for (let k = 0; k < m; k++) points[k] = Math.floor((k * stars) / m);
+    } else {
+      for (let k = 0; k < stars; k++) points[k] = k;
+      const extra = m - stars;
+      for (let k = 0; k < extra; k++) points[stars + k] = dustStart + Math.floor((k * dustCount) / extra);
+    }
+    // Points du logo gardés : tous, ou une partie régulière s'il manque des étoiles.
+    const chosen = new Uint32Array(m);
+    for (let k = 0; k < m; k++) chosen[k] = Math.floor((k * wanted) / m);
+
+    // Appariement de gauche à droite selon l'axe horizontal de l'écran (ou x du monde sans caméra).
+    this.object3d.updateWorldMatrix(true, false);
+    if (this.camera) _right.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    else _right.set(1, 0, 0);
+    const position = geometry.getAttribute('position').array;
+    const pointKey = new Float32Array(m);
+    for (let k = 0; k < m; k++) {
+      const i = points[k];
+      _v.set(position[i * 3], position[i * 3 + 1], position[i * 3 + 2]).applyMatrix4(
+        this.object3d.matrixWorld,
+      );
+      pointKey[k] = _v.dot(_right);
+    }
+    const targetKey = new Float32Array(m);
+    for (let k = 0; k < m; k++) {
+      const j = chosen[k] * 3;
+      targetKey[k] = targets[j] * _right.x + targets[j + 1] * _right.y + targets[j + 2] * _right.z;
+    }
+    const byPoint = Array.from({ length: m }, (_, k) => k).sort((a, b) => pointKey[a] - pointKey[b]);
+    const byTarget = Array.from({ length: m }, (_, k) => k).sort((a, b) => targetKey[a] - targetKey[b]);
+
+    const t = aTarget.array;
+    const a = aMorph.array;
+    for (let r = 0; r < m; r++) {
+      const i = points[byPoint[r]];
+      const j = chosen[byTarget[r]] * 3;
+      t[i * 3] = targets[j];
+      t[i * 3 + 1] = targets[j + 1];
+      t[i * 3 + 2] = targets[j + 2];
+      // Retard : vague de gauche à droite, un peu de désordre semé.
+      a[i] = 1 + Math.min(0.999, (r / m) * 0.75 + hash01(i, 11) * 0.25);
+    }
+    aTarget.needsUpdate = true;
+    return m;
   }
 
   _buildGeometry() {
@@ -678,6 +1011,8 @@ export class Galaxy {
     const aDist = new Float32Array(total).fill(1);
     const aHit = new Float32Array(total);
     const aBirth = new Float32Array(total);
+    const aTarget = new Float32Array(total * 3);
+    const aMorph = new Float32Array(total);
 
     position.set(layout.positions, 0);
     aType.set(layout.types, 0);
@@ -706,6 +1041,8 @@ export class Galaxy {
     geometry.setAttribute('aDist', new BufferAttribute(aDist, 1).setUsage(DynamicDrawUsage));
     geometry.setAttribute('aHit', new BufferAttribute(aHit, 1).setUsage(DynamicDrawUsage));
     geometry.setAttribute('aBirth', new BufferAttribute(aBirth, 1).setUsage(DynamicDrawUsage));
+    geometry.setAttribute('aTarget', new BufferAttribute(aTarget, 3).setUsage(DynamicDrawUsage));
+    geometry.setAttribute('aMorph', new BufferAttribute(aMorph, 1).setUsage(DynamicDrawUsage));
     return geometry;
   }
 }

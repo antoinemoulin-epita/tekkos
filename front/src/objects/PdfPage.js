@@ -10,6 +10,10 @@
  *
  * La page suit la caméra (posée devant elle une fois dépliée) : la séquence peut rapprocher la caméra de
  * l'étoile (cameraRig.focusOn) pendant le dépliage.
+ *
+ * Paramètres animables : unfold (dépliage), opacity (0 à 1), highlight (intensité du surlignage du passage,
+ * 0 à 1 ; 1 par défaut) et offsetX. Le surlignage est un masque à part (rectangles du passage, au quart de
+ * la résolution de la page), pas peint dans la page : son intensité s'anime sans redessiner la texture.
  */
 import {
   CanvasTexture,
@@ -33,6 +37,10 @@ import { easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
 /** Largeur du canvas de la page, par niveau (mémoire : ≈ 1024 × 1448 × 4 octets en haute). */
 export const PAGE_WIDTH_PX = Object.freeze({ ultra: 1400, haute: 1024, basse: 768 });
+/** Largeur du masque du surlignage (pixels) : quatre fois moins que la page, filtré linéairement. */
+const MASK_WIDTH = 256;
+/** Teinte du surlignage (multipliée à la page) : ambre clair, comme un surligneur. */
+const HIGHLIGHT_TINT = '#FFDEA8';
 /** Distance de la page dépliée devant la caméra, et part de la hauteur visible qu'elle occupe. */
 const DEPTH = 2.4;
 const FILL = 0.8;
@@ -73,9 +81,13 @@ export class PdfPage {
     this._aspect = 1 / Math.SQRT2;
     this._unfold = new Ramp(0);
     this._opacity = new Ramp(0);
+    this._highlight = 1;
+    this._highlightCount = 0;
     this._star = new Vector3();
     /** @type {CanvasTexture | null} */
     this.texture = null;
+    /** @type {CanvasTexture | null} masque du surlignage (null : rien à surligner) */
+    this.mask = null;
     /** @type {{located: boolean, page: number | null} | null} */
     this.result = null;
     this._renderModule = null;
@@ -85,9 +97,12 @@ export class PdfPage {
       fragmentShader,
       uniforms: {
         uMap: { value: null },
+        uMask: { value: null },
         uOpacity: { value: 0 },
         uUnfold: { value: 0 },
         uBrightness: { value: 0.56 },
+        uHighlight: { value: 1 },
+        uHighlightColor: { value: new Color(HIGHLIGHT_TINT) },
         uEdgeColor: { value: new Color(PALETTE.answer) },
       },
       transparent: true,
@@ -121,6 +136,35 @@ export class PdfPage {
     return this._active && this.texture !== null;
   }
 
+  /**
+   * Opacité de la page, 0 à 1. open() la fait passer de 0 à 1 et close() de 1 à 0 ; une affectation
+   * arrête ces fondus. Sans page ouverte, rien n'est dessiné.
+   */
+  get opacity() {
+    return this._opacity.value;
+  }
+  set opacity(value) {
+    this._opacity.set(Math.max(0, Math.min(1, value)));
+    this.material.uniforms.uOpacity.value = this._opacity.value;
+  }
+
+  /**
+   * Intensité du surlignage du passage, 0 (page nue) à 1 (surligné, valeur par défaut). Gardée d'une
+   * ouverture à l'autre : une séquence qui veut l'allumer la met à 0 avant le dépliage.
+   */
+  get highlight() {
+    return this._highlight;
+  }
+  set highlight(value) {
+    this._highlight = Math.max(0, Math.min(1, value));
+    this.material.uniforms.uHighlight.value = this._highlight;
+  }
+
+  /** Nombre de rectangles du passage surlignés sur la page ouverte. */
+  get highlightCount() {
+    return this._highlightCount;
+  }
+
   // --- API publique ---
 
   /**
@@ -143,6 +187,8 @@ export class PdfPage {
     /** @type {HTMLCanvasElement | null} */
     let canvas = null;
     let result = { located: false, page: null };
+    /** @type {Array<[number, number, number, number]>} */
+    let highlights = [];
 
     if (type === 'pdf' && (source.fileUrl || source.data)) {
       try {
@@ -156,6 +202,7 @@ export class PdfPage {
         });
         if (found) {
           canvas = found.canvas;
+          highlights = Array.isArray(found.highlights) ? found.highlights : [];
           result = { located: true, page: found.page };
         }
       } catch {
@@ -170,10 +217,11 @@ export class PdfPage {
       text: text || '…',
       notice: type === 'pdf' ? NOT_LOCATED : null,
       width,
+      highlights,
     });
     if (token !== this._token) return { located: false, page: null };
 
-    this._setCanvas(canvas);
+    this._setCanvas(canvas, highlights);
     this.result = result;
     this._activate();
     this._opacity.set(0);
@@ -274,8 +322,11 @@ export class PdfPage {
       .addScaledVector(_right, this.offsetX * halfWidth);
   }
 
-  /** @param {HTMLCanvasElement} canvas */
-  _setCanvas(canvas) {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {Array<[number, number, number, number]>} [highlights] rectangles du passage
+   */
+  _setCanvas(canvas, highlights = []) {
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     // Page vue à peu près à l'échelle 1 : pas de mipmaps (texte plus net, un tiers de mémoire en moins).
@@ -286,6 +337,9 @@ export class PdfPage {
     this.texture = texture;
     this._aspect = canvas.width / Math.max(1, canvas.height);
     this.material.uniforms.uMap.value = texture;
+    this.mask = createMask(highlights, this._aspect);
+    this._highlightCount = this.mask ? highlights.length : 0;
+    this.material.uniforms.uMask.value = this.mask;
   }
 
   _release() {
@@ -297,6 +351,12 @@ export class PdfPage {
       // Le canvas n'est plus référencé : le navigateur libère sa mémoire.
       this.texture = null;
     }
+    if (this.mask) {
+      this.material.uniforms.uMask.value = null;
+      this.mask.dispose();
+      this.mask = null;
+    }
+    this._highlightCount = 0;
     this.result = null;
     this._active = false;
     this.object3d.visible = false;
@@ -306,4 +366,33 @@ export class PdfPage {
     this._active = true;
     this.object3d.visible = true;
   }
+}
+
+/**
+ * Masque du surlignage : rectangles blancs sur fond noir, au quart de la résolution de la page.
+ * @param {Array<[number, number, number, number]>} rects fractions de la page, origine en haut à gauche
+ * @param {number} aspect largeur / hauteur de la page
+ * @returns {CanvasTexture | null} null s'il n'y a rien à surligner (le shader lit alors du noir)
+ */
+function createMask(rects, aspect) {
+  if (!Array.isArray(rects) || rects.length === 0 || typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = MASK_WIDTH;
+  canvas.height = Math.max(1, Math.round(MASK_WIDTH / Math.max(0.1, aspect)));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#fff';
+  for (const r of rects) {
+    if (!Array.isArray(r) || r.length < 4 || !r.every(Number.isFinite)) continue;
+    const x = r[0] * canvas.width;
+    const y = r[1] * canvas.height;
+    ctx.fillRect(x, y, (r[2] - r[0]) * canvas.width, (r[3] - r[1]) * canvas.height);
+  }
+  const texture = new CanvasTexture(canvas);
+  // Donnée, pas couleur : pas de conversion sRGB. Bords adoucis par le filtrage linéaire.
+  texture.generateMipmaps = false;
+  texture.minFilter = LinearFilter;
+  return texture;
 }

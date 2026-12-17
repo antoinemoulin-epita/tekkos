@@ -4,6 +4,9 @@
  *
  * Un maillage léger (CapsuleGeometry, lueur de bord), un appel de dessin, invisible quand inactive.
  * L'objet n'appelle pas le prisme : la séquence enchaîne capsule.absorb() puis prism.setState('answer').
+ *
+ * Trajet : setPath(from, to, {arc}) pose l'arc, puis `travel` (0 à 1, animable par GSAP) place la capsule
+ * sur la courbe et l'oriente dans le sens du vol ; moveTo() fait les deux d'un coup.
  */
 import { AdditiveBlending, CapsuleGeometry, Color, Mesh, ShaderMaterial, Vector3 } from 'three';
 import vertexShader from '../shaders/capsule.vert.glsl';
@@ -33,6 +36,7 @@ export class Capsule {
     this._scale = new Ramp(1);
     this._glow = new Ramp(0.6);
     this._travel = new Ramp(0);
+    this._hasPath = false;
     this._from = new Vector3();
     this._ctrl = new Vector3();
     this._to = new Vector3();
@@ -90,6 +94,19 @@ export class Capsule {
     this._scale.set(value);
   }
 
+  /**
+   * Avancement sur le trajet posé par setPath(), 0 (départ) à 1 (arrivée). La capsule est placée sur la
+   * courbe et orientée selon sa tangente dès l'affectation (GSAP peut l'animer, le saut aux étiquettes
+   * reste exact). Sans trajet posé, sans effet.
+   */
+  get travel() {
+    return this._travel.value;
+  }
+  set travel(value) {
+    this._travel.set(Math.max(0, Math.min(1, value)));
+    this._applyTravel();
+  }
+
   // --- API publique ---
 
   /**
@@ -99,6 +116,7 @@ export class Capsule {
    * @returns {Promise<void>}
    */
   show(at, duration = 0.3) {
+    this._hasPath = false;
     this.object3d.position.copy(at);
     this._travel.set(0);
     this._scale.set(this.reducedMotion ? 1 : 0.2);
@@ -111,24 +129,36 @@ export class Capsule {
   }
 
   /**
+   * Pose le trajet de la capsule : arc (Bézier quadratique) de `from` à `to`, dont le sommet s'élève de
+   * `arc` fois la longueur du trajet au-dessus du milieu. `travel` revient à 0 (capsule au départ).
+   * @param {Vector3} from coordonnées du monde
+   * @param {Vector3} to
+   * @param {{arc?: number}} [options]
+   */
+  setPath(from, to, { arc = 0.25 } = {}) {
+    this._from.copy(from);
+    this._to.copy(to);
+    const distance = this._from.distanceTo(this._to);
+    this._ctrl.copy(this._from).lerp(this._to, 0.5);
+    this._ctrl.y += distance * arc;
+    this._hasPath = true;
+    this.travel = 0;
+  }
+
+  /**
    * Vol vers un point (le prisme), sur une courbe ; la capsule s'oriente dans le sens du vol.
+   * Raccourci de setPath(position courante, target) puis `travel` de 0 à 1.
    * @param {Vector3} target
    * @param {{duration?: number, arc?: number}} [options]
    * @returns {Promise<void>}
    */
   moveTo(target, { duration = 0.9, arc = 0.25 } = {}) {
-    this._from.copy(this.object3d.position);
-    this._to.copy(target);
-    const distance = this._from.distanceTo(this._to);
-    this._ctrl.copy(this._from).lerp(this._to, 0.5);
-    this._ctrl.y += distance * arc;
+    this.setPath(this.object3d.position, target, { arc });
     this._activate();
     if (this.reducedMotion || duration <= 0) {
-      this._travel.set(1);
-      this.object3d.position.copy(this._to);
+      this.travel = 1;
       return Promise.resolve();
     }
-    this._travel.set(0);
     return this._travel.start(1, duration, easeInOutCubic);
   }
 
@@ -144,8 +174,9 @@ export class Capsule {
     return this._opacity.start(0, time, easeInCubic);
   }
 
-  /** Retire la capsule sans transition. */
+  /** Retire la capsule sans transition (le trajet est oublié). */
   reset() {
+    this._hasPath = false;
     this._travel.set(0);
     this._opacity.set(0);
     this._scale.set(1);
@@ -165,29 +196,8 @@ export class Capsule {
     this._scale.step(dt);
     this._glow.step(dt);
     const o = this.object3d;
-    if (this._travel.step(dt)) {
-      const k = this._travel.value;
-      const u = 1 - k;
-      o.position
-        .copy(this._from)
-        .multiplyScalar(u * u)
-        .add(_q.copy(this._ctrl).multiplyScalar(2 * u * k))
-        .add(_p.copy(this._to).multiplyScalar(k * k));
-      // Tangente de la courbe : la capsule vole dans l'axe.
-      _dir
-        .copy(this._ctrl)
-        .sub(this._from)
-        .multiplyScalar(2 * u)
-        .add(
-          _p
-            .copy(this._to)
-            .sub(this._ctrl)
-            .multiplyScalar(2 * k),
-        );
-      if (_dir.lengthSq() > 1e-8) o.quaternion.setFromUnitVectors(_up, _dir.normalize());
-    } else if (!this.reducedMotion) {
-      o.rotation.z = Math.sin(t * 1.3) * 0.25;
-    }
+    if (this._travel.step(dt)) this._applyTravel();
+    else if (!this._hasPath && !this.reducedMotion) o.rotation.z = Math.sin(t * 1.3) * 0.25;
     o.scale.setScalar(Math.max(0.001, this._scale.value));
     const u = this.material.uniforms;
     u.uOpacity.value = this._opacity.value;
@@ -217,6 +227,31 @@ export class Capsule {
   }
 
   // --- Interne ---
+
+  /** Place et oriente la capsule au point `travel` du trajet (sans allocation). */
+  _applyTravel() {
+    if (!this._hasPath) return;
+    const o = this.object3d;
+    const k = this._travel.value;
+    const u = 1 - k;
+    o.position
+      .copy(this._from)
+      .multiplyScalar(u * u)
+      .add(_q.copy(this._ctrl).multiplyScalar(2 * u * k))
+      .add(_p.copy(this._to).multiplyScalar(k * k));
+    // Tangente de la courbe : la capsule vole dans l'axe.
+    _dir
+      .copy(this._ctrl)
+      .sub(this._from)
+      .multiplyScalar(2 * u)
+      .add(
+        _p
+          .copy(this._to)
+          .sub(this._ctrl)
+          .multiplyScalar(2 * k),
+      );
+    if (_dir.lengthSq() > 1e-8) o.quaternion.setFromUnitVectors(_up, _dir.normalize());
+  }
 
   _geometry(level) {
     const [cap, radial] = DETAIL[level] ?? DETAIL.haute;

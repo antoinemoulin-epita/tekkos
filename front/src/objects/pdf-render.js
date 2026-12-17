@@ -21,7 +21,6 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** Pages lues au plus pour chercher un passage (le texte d'une page coûte quelques millisecondes). */
 const MAX_PAGES = 400;
-const HIGHLIGHT = 'rgba(255, 190, 80, 0.5)';
 
 /** @type {{key: string, task: any, pdf: Promise<any>} | null} dernier document ouvert (réouvertures rapides) */
 let cached = null;
@@ -97,11 +96,17 @@ export async function locatePassage(pdf, passage, { signal } = {}) {
 }
 
 /**
- * Rend une page dans un canvas, avec le passage surligné.
+ * @typedef {[number, number, number, number]} HighlightRect rectangle [x0, y0, x1, y1] en fraction de la
+ *   page (origine en haut à gauche), comme le canvas
+ */
+
+/**
+ * Rend une page dans un canvas, et calcule les rectangles du passage à surligner. Le surlignage n'est pas
+ * peint dans la page : PdfPage le dessine dans un masque à part, pour que son intensité s'anime.
  * @param {any} pdf
  * @param {number} pageNumber
  * @param {{width: number, highlight?: {items: any[], indices: number[]} | null}} options
- * @returns {Promise<HTMLCanvasElement>}
+ * @returns {Promise<{canvas: HTMLCanvasElement, highlights: HighlightRect[]}>}
  */
 export async function renderPage(pdf, pageNumber, { width, highlight = null }) {
   const page = await pdf.getPage(pageNumber);
@@ -112,39 +117,41 @@ export async function renderPage(pdf, pageNumber, { width, highlight = null }) {
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
   await page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE }).promise;
-  if (highlight?.indices.length) {
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.fillStyle = HIGHLIGHT;
-      for (const i of highlight.indices) {
-        const item = highlight.items[i];
-        if (!item?.transform) continue;
-        const tx = Util.transform(viewport.transform, item.transform);
-        const fontHeight = Math.hypot(tx[2], tx[3]);
-        const w = item.width * scale;
-        ctx.fillRect(tx[4] - 2, tx[5] - fontHeight * 0.9, w + 4, fontHeight * 1.2);
-      }
-      ctx.restore();
-    }
+  /** @type {HighlightRect[]} */
+  const highlights = [];
+  for (const i of highlight?.indices ?? []) {
+    const item = highlight?.items[i];
+    if (!item?.transform) continue;
+    const tx = Util.transform(viewport.transform, item.transform);
+    const fontHeight = Math.hypot(tx[2], tx[3]);
+    const w = item.width * scale;
+    const x0 = tx[4] - 2;
+    const y0 = tx[5] - fontHeight * 0.9;
+    highlights.push([
+      x0 / canvas.width,
+      y0 / canvas.height,
+      (x0 + w + 4) / canvas.width,
+      (y0 + fontHeight * 1.2) / canvas.height,
+    ]);
   }
   page.cleanup();
-  return canvas;
+  return { canvas, highlights };
 }
 
 /**
- * Tout-en-un pour PdfPage : ouvre le document, trouve la page du passage, la rend surlignée.
+ * Tout-en-un pour PdfPage : ouvre le document, trouve la page du passage, la rend avec les rectangles du
+ * surlignage.
  * @param {{url?: string, data?: Uint8Array | ArrayBuffer, text: string, width: number, signal?: AbortSignal}} options
- * @returns {Promise<{canvas: HTMLCanvasElement, page: number} | null>} null si le passage n'est pas localisé
+ * @returns {Promise<{canvas: HTMLCanvasElement, page: number, highlights: HighlightRect[]} | null>} null si
+ *   le passage n'est pas localisé
  */
 export async function renderPassagePage({ url, data, text, width, signal }) {
   const pdf = await openDocument({ url, data });
   const found = await locatePassage(pdf, text, { signal });
   if (!found || signal?.aborted) return null;
-  const canvas = await renderPage(pdf, found.page, {
+  const { canvas, highlights } = await renderPage(pdf, found.page, {
     width,
     highlight: { items: found.items, indices: found.match.items },
   });
-  return { canvas, page: found.page };
+  return { canvas, page: found.page, highlights };
 }
