@@ -17,7 +17,7 @@ Ordre d'exécution confirmé (THE_PLAN §12) : 02, 03a, 03b (H1 à H5) ; 04 ; 03
 | P0-01 | Prod en HTTPS, vhost propre, script de déploiement | 0 | H1 | – | en cours (fichiers prêts, commandes serveur à lancer par Antoine : infra/MIGRATION-SERVEUR.md) | 1 h | 02 |
 | P0-02 | Environnement local Docker identique à la prod (+ Mailpit) | 0 | H1 | – | fait | 1 h | 02 |
 | P0-03 | Socle PHP A, outillage front, gabarit, styles | 0 | H5 | P0-02 | fait | 2 h | 03a |
-| P0-04 | Connexion, déconnexion, limitation des tentatives | 0 | H5 | P0-03 ; R-B-08, C-03 (replis) | en cours | 1 h | 03a |
+| P0-04 | Connexion, déconnexion, limitation des tentatives | 0 | H5 | P0-03 ; R-B-08, C-03 (replis) | fait (limiteur par adresse et par IP hors session ; colonnes R-B-08 utilisées dès qu'elles existent) | 1 h | 03a |
 | P0-05 | Comptes de test Alice et Bruno vérifiés, compte admin, `bin/create-user.php` | 0 | H1 | P0-03 | fait (local ; à refaire sur la prod) | 0,5 h | 03a |
 | P0-06 | Documents : liste, dépôt (TXT puis PDF et DOCX), édition, suppression | 0 | H5 puis H9 | P0-03 ; R-B-01, R-B-02 (replis) | en cours (repli upload_provisoire tant que R-B-02 manque ; nombre de passages en attente de R-B-14) | 1,5 h | 03b |
 | P0-07 | Chat de base (sans streaming) : réponse, sources, « introuvable », erreurs | 0 | H5 | P0-06 ; C-01 (repli) | en cours (repli search_question tant que C-01 manque) | 1 h | 03b |
@@ -26,11 +26,11 @@ Ordre d'exécution confirmé (THE_PLAN §12) : 02, 03a, 03b (H1 à H5) ; 04 ; 03
 | P0-10 | Profil : identité, changement d'e-mail (revalidation), changement de mot de passe | 0 | H9 | P0-08 ; R-B-08 | en cours (changement d'e-mail prêt, attend pending_email de R-B-08) | 1 h | 03c |
 | P0-11 | Jetons API : créer (affiché une fois), lister, révoquer | 0 | H12 | P0-03 ; R-B-06 | en cours (création faite ; liste et révocation attendent R-B-06) | 1 h | 03c |
 | P0-12 | Droits sur chaque action : suite de tests Alice contre Bruno | 0 | H9 | P0-06, P0-07 | fait (droits.spec.js et droits-documents.spec.js verts) | 1 h | 03c |
-| P0-13 | Crédits, offres, achat simulé, historique, factures PDF et XML | 0 | H12 | C-02, C-09 | à faire | 1,5 h | 03d |
-| P0-14 | Administration : utilisateurs, documents, statistiques, coûts IA, journaux | 0 | H12 | R-B-06, R-B-07, C-04, C-09 | à faire | 2 h | 03d |
+| P0-13 | Crédits, offres, achat simulé, historique, factures PDF et XML | 0 | H12 | C-02, C-09 | en cours (pages, formulaire d'achat et factures prêts ; attendent les fonctions de C-02) | 1,5 h | 03d |
+| P0-14 | Administration : utilisateurs, documents, statistiques, coûts IA, journaux | 0 | H12 | R-B-06, R-B-07, C-04, C-09 | en cours (utilisateurs et documents fonctionnels ; statistiques IA, coûts et journaux attendent C-04) | 2 h | 03d |
 | P0-15 | Pages d'erreur 403, 404, 419, 429, 500 et messages humains | 0 | H5 puis H15 | P0-03 | en cours | 0,5 h | 03a, 03e |
 | P0-16 | Responsive et accessibilité | 0 | H15 | P0-14 | à faire | 1 h | 03e |
-| P0-17 | Passe sécurité complète | 0 | H15 | toutes les P0 | à faire | 1 h | 03e, 08 |
+| P0-17 | Passe sécurité complète | 0 | H15 | toutes les P0 | en cours (relecture du socle faite, constats A corrigés : docs/qa/2026-12-17-securite-socle.md ; reste la CSP en build avec le monde 3D) | 1 h | 03e, 08 |
 | P0-18 | Notice d'installation (testée sur machine neuve) et guide utilisateur | 0 | H15 | P0-01, P0-02, P0-14 | à faire | 1,5 h | 03e |
 | P0-19 | Tests de bout en bout du parcours complet | 0 | H15 | P0-14 | à faire | 1,5 h | 03e |
 
