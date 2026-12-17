@@ -1,0 +1,129 @@
+/*
+ * Feuille de styles principale : Tailwind CSS 4, puis Basecoat, puis le thème « Le Prisme ».
+ * Les gabarits PHP de templates/ sont analysés par Tailwind pour générer les utilitaires utilisés.
+ */
+@import 'tailwindcss';
+@import 'basecoat-css';
+@import '@fontsource/instrument-serif/400.css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import './tokens.css';
+
+@source '../../../templates';
+@source '../../../public';
+
+/* Polices et couleurs de la palette exposées comme utilitaires Tailwind (font-display, text-dim, bg-surface…). */
+@theme {
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  --color-void: #05060a;
+  --color-surface: #0c0f16;
+  --color-surface-2: #131826;
+  --color-line: #1f2636;
+  --color-ink: #e9edf5;
+  --color-dim: #8d96a8;
+  --color-answer: #fff3dd;
+  --color-pdf: #ffb547;
+  --color-docx: #9c7bff;
+  --color-txt: #3fe0cf;
+  --color-alert: #ff4d5e;
+  --color-cold: #6fa8ff;
+  --color-focus: #ffe08a;
+}
+
+/* Thème Basecoat (jetons façon shadcn) recalé sur la palette du Prisme. Le site est toujours sombre. */
+:root,
+.dark {
+  --background: var(--c-void);
+  --foreground: var(--c-text);
+  --card: var(--c-surface);
+  --card-foreground: var(--c-text);
+  --popover: var(--c-surface-2);
+  --popover-foreground: var(--c-text);
+  --primary: var(--c-answer);
+  --primary-foreground: var(--c-void);
+  --secondary: var(--c-surface-2);
+  --secondary-foreground: var(--c-text);
+  --muted: var(--c-surface-2);
+  --muted-foreground: var(--c-text-dim);
+  --accent: var(--c-surface-2);
+  --accent-foreground: var(--c-text);
+  --destructive: var(--c-alert);
+  --border: var(--c-line);
+  --input: var(--c-line);
+  --ring: var(--c-focus);
+}
+
+@layer base {
+  html {
+    background: var(--c-void);
+    color: var(--c-text);
+    font-family: var(--font-ui);
+  }
+
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  code,
+  kbd,
+  .tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Anneau de focus clavier visible partout (règle d'accessibilité). */
+  :focus-visible {
+    outline: 2px solid var(--c-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* Le canvas du monde 3D reste derrière la page et n'intercepte jamais les clics. */
+#world {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  display: block;
+}
+
+#page {
+  position: relative;
+  z-index: 1;
+}
+
+/* Lien d'évitement : visible seulement au focus clavier. */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 50;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  background: var(--c-focus);
+  color: var(--c-void);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,10 @@
+public/build/
+node_modules/
+vendor/
+storage/
+docs/
+playwright-report/
+test-results/
+package-lock.json
+composer.lock
+*.php

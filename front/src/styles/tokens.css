@@ -1,0 +1,30 @@
+/*
+ * Jetons de design de Tekkos (palette « Le Prisme », THE_PLAN §3.2).
+ * Thème sombre unique. Contraste du texte vérifié : --c-text et --c-text-dim sur --c-void et --c-surface >= 4,5:1.
+ * Les couleurs de type de document ne portent jamais seules l'information (étiquette et icône en plus).
+ */
+:root {
+  color-scheme: dark;
+
+  --c-void: #05060a;
+  --c-surface: #0c0f16;
+  --c-surface-2: #131826;
+  --c-line: #1f2636;
+  --c-text: #e9edf5;
+  --c-text-dim: #8d96a8;
+  --c-answer: #fff3dd;
+  --c-pdf: #ffb547;
+  --c-docx: #9c7bff;
+  --c-txt: #3fe0cf;
+  --c-alert: #ff4d5e;
+  --c-cold: #6fa8ff;
+  --c-focus: #ffe08a;
+
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-ui: 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  /* Durées de l'interface (THE_PLAN §3.4) */
+  --dur-ui: 200ms;
+  --dur-transition: 500ms;
+}

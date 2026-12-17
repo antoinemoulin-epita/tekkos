@@ -1,0 +1,22 @@
+/**
+ * Point d'entrée du front de Tekkos.
+ * Couche 2 (interface HTML) : styles, htmx, jeton CSRF, cycle de vie des pages, navigation mobile.
+ * Le monde 3D (couche 1) sera chargé plus tard, de façon différée, sans retarder l'HTML.
+ */
+import './styles/app.css';
+import htmx from 'htmx.org';
+import { csrfToken } from './bridge/csrf.js';
+import { initPages } from './bridge/pages.js';
+import { initNav } from './ui/nav.js';
+
+document.documentElement.classList.add('js');
+window.htmx = htmx;
+
+// Chaque requête htmx porte le jeton CSRF dans l'en-tête X-CSRF-Token (les formulaires ont aussi le champ _csrf).
+document.addEventListener('htmx:configRequest', (event) => {
+  const token = csrfToken();
+  if (token) event.detail.headers['X-CSRF-Token'] = token;
+});
+
+initNav();
+initPages();
