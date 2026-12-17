@@ -174,7 +174,7 @@ Remplissez les variables suivantes. Les valeurs d'exemple ne sont pas secrètes 
 | `DB_USER` | utilisateur applicatif créé à l'étape 3.2 | `tekkos` |
 | `DB_PASS` | son mot de passe | `<mot-de-passe-de-la-base>` |
 | `EMBED_PROVIDER` | fournisseur d'embeddings | `cohere` |
-| `EMBED_API_URL` | adresse de l'API d'embeddings | `<adresse indiquée par Anna>` |
+| `EMBED_API_URL` | adresse de l'API d'embeddings (format Cohere v2 attendu par `src/embed.php`) | `https://api.cohere.com/v2/embed` |
 | `EMBED_API_KEY` | clé d'API Cohere | `<clé-cohere>` |
 | `EMBED_MODEL` | modèle d'embeddings | `embed-multilingual-v3.0` |
 | `EMBED_DIM` | dimension des vecteurs, égale à celle de la colonne `VECTOR(1024)` | `1024` |
@@ -331,7 +331,6 @@ Pour sauvegarder la base avant un changement de schéma : `mariadb-dump projetwe
 
 Ces éléments manquent et sont à décrire sans être devinés :
 
-- le détail de `EMBED_API_URL` pour Cohere (adresse exacte de l'API, version) ;
 - le fonctionnement et le rôle de `RAG_TOP_K` pour l'utilisateur, et les limites de formats et de taille des documents (10 Mo annoncés par le `php.ini`) ;
 - la procédure à suivre quand `sql/schema.sql` change : migration, sauvegarde, version du schéma. Pour l'instant, `schema.sql` ne sert qu'à une base neuve ;
 - le test de l'API REST avec jeton au-delà du `smoke.sh` (exemples de requêtes `curl` sur `/api.php/documents`).
