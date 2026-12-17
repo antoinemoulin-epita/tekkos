@@ -1,0 +1,34 @@
+# --- Base (déjà dans le .gitignore de la branche d'Anna ; répété ici tant qu'elle n'est pas fusionnée) ---
+.env
+.env.local
+.env.production
+vendor/
+storage/*
+!storage/.gitkeep
+
+# --- Kit Claude Code (fichiers personnels, jamais versionnés) ---
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+docs/private/
+
+# --- Front ---
+node_modules/
+public/build/
+
+# --- Tests ---
+test-results/
+playwright-report/
+tests/e2e/.auth/
+coverage/
+
+# --- Assets ---
+assets/export/
+*.blend1
+
+# --- Divers ---
+.DS_Store
+.tmp/
+
+# --- Captures de référence du fx-lab (GPU local, voir playwright.config.js) ---
+tests/e2e/lab/**/*-snapshots/

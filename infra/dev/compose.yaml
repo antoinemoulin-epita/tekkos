@@ -1,0 +1,123 @@
+# Tekkos : environnement local identique à la prod (mode d'emploi : infra/dev/README.md).
+#   docker compose -f infra/dev/compose.yaml up -d
+# Site http://localhost:8080 ; e-mails http://localhost:8025 ; MariaDB sur le port 3307.
+#
+# Chaque variable de l'application a une valeur de dev par défaut, remplacée par celle de ton
+# shell si elle existe (${VAR:-défaut}). Exemple, avec la vraie clé Cohere :
+#   EMBED_PROVIDER=cohere EMBED_API_URL=https://api.cohere.com/v2/embed EMBED_API_KEY=... \
+#     docker compose -f infra/dev/compose.yaml up -d
+# Les ports ne sont ouverts que sur 127.0.0.1 : rien n'est joignable depuis le réseau.
+
+name: tekkos
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: dev/Dockerfile
+    image: tekkos-web:dev
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      # Base (mots de passe de dev, locaux seulement : ce ne sont pas des secrets)
+      DB_HOST: ${DB_HOST:-db}
+      DB_NAME: ${DB_NAME:-projetweb}
+      DB_USER: ${DB_USER:-tekkos}
+      DB_PASS: ${DB_PASS:-tekkos}
+      # Embeddings : faux serveur local par défaut (infra/dev/fake-embed)
+      EMBED_PROVIDER: ${EMBED_PROVIDER:-fake}
+      EMBED_API_URL: ${EMBED_API_URL:-http://fake-embed:8000/v2/embed}
+      EMBED_API_KEY: ${EMBED_API_KEY:-fake}
+      EMBED_MODEL: ${EMBED_MODEL:-embed-multilingual-v3.0}
+      EMBED_DIM: ${EMBED_DIM:-1024}
+      # Recherche
+      RAG_TOP_K: ${RAG_TOP_K:-5}
+      RAG_MAX_DISTANCE: ${RAG_MAX_DISTANCE:-0.50}
+      # Génération (partie C) : vide tant que tu ne passes pas de clé
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      LLM_API_URL: ${LLM_API_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-}
+      LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-}
+      LLM_FALLBACK_API_URL: ${LLM_FALLBACK_API_URL:-}
+      LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      # Application
+      APP_ENV: ${APP_ENV:-local}
+      APP_DEBUG: ${APP_DEBUG:-true}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      # E-mails : tout part dans Mailpit
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USER: ${MAIL_USER:-}
+      MAIL_PASS: ${MAIL_PASS:-}
+      MAIL_ENCRYPTION: ${MAIL_ENCRYPTION:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@tekkos.test}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Tekkos}
+      SESSION_LIFETIME: ${SESSION_LIFETIME:-7200}
+      # Serveur Vite (npm run dev) : VITE_DEV_SERVER=http://localhost:5173 pour le rechargement à chaud
+      VITE_DEV_SERVER: ${VITE_DEV_SERVER:-}
+    volumes:
+      # Seuls les dossiers utiles du dépôt sont montés : le .env du conteneur n'existe que
+      # dans le conteneur (écrit par entrypoint.sh), jamais sur ta machine.
+      - ../../public:/var/www/tekkos/public
+      - ../../src:/var/www/tekkos/src
+      - ../../templates:/var/www/tekkos/templates
+      - ../../bin:/var/www/tekkos/bin
+      - ../../sql:/var/www/tekkos/sql:ro
+      - ../../vendor:/var/www/tekkos/vendor
+      - ../../tests:/var/www/tekkos/tests
+      - ../../composer.json:/var/www/tekkos/composer.json
+      - ../../composer.lock:/var/www/tekkos/composer.lock
+      # Fichiers déposés : volume Docker, comme storage/ hors du dépôt en prod
+      - storage:/var/www/tekkos/storage
+    depends_on:
+      db:
+        condition: service_healthy
+      fake-embed:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  db:
+    image: mariadb:11.8
+    environment:
+      MARIADB_DATABASE: projetweb
+      MARIADB_USER: tekkos
+      MARIADB_PASSWORD: tekkos
+      MARIADB_ROOT_PASSWORD: tekkos-root-dev
+    volumes:
+      - db-data:/var/lib/mysql
+      # Schéma d'Anna, importé seulement à la création du volume (base vide)
+      - ../../sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ports:
+      # 3307 sur ta machine, pour inspecter la base avec un client SQL
+      - "127.0.0.1:3307:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # Faux serveur d'embeddings au format Cohere v2 (quota Cohere : 1 000 appels par mois)
+  fake-embed:
+    image: php:8.4-cli
+    working_dir: /srv/fake-embed
+    command: ["php", "-S", "0.0.0.0:8000", "index.php"]
+    volumes:
+      - ./fake-embed:/srv/fake-embed:ro
+
+  mailpit:
+    image: axllent/mailpit:latest
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+volumes:
+  db-data:
+  storage:

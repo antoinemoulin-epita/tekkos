@@ -1,0 +1,65 @@
+{
+  "_doc": "Propriété des fichiers de Tekkos. Règles évaluées dans l'ordre : la première dont le glob correspond au chemin (relatif à la racine du dépôt) gagne. Propriétaires : A, B, C, shared (tout rôle), unknown (bloqué tant que non attribué), generated (jamais modifié à la main), secret (jamais lu ni écrit). Lu par .claude/hooks/guard-ownership.mjs et format.mjs. Mettre à jour quand un nouveau fichier apparaît.",
+  "roles": {
+    "A": { "who": "Antoine", "scope": "Web & comptes : pages, comptes, interface, 3D, animations, HTTPS, notice, guide" },
+    "B": { "who": "Anna", "scope": "Documents & recherche : schéma SQL, extraction, chunks, embeddings, recherche, API REST" },
+    "C": { "who": "Isa", "scope": "IA & services : LLM, coûts, quotas, crédits, paiement, factures, statistiques, journaux" }
+  },
+  "rules": [
+    { "glob": ".env", "owner": "secret" },
+    { "glob": ".env.local", "owner": "secret" },
+    { "glob": ".env.production", "owner": "secret" },
+
+    { "glob": "vendor/**", "owner": "generated", "why": "dépendances Composer", "source": "composer.json" },
+    { "glob": "node_modules/**", "owner": "generated", "why": "dépendances npm", "source": "package.json" },
+    { "glob": "public/build/**", "owner": "generated", "why": "sortie de Vite", "source": "front/src/" },
+    { "glob": "storage/.gitkeep", "owner": "shared" },
+    { "glob": "storage/**", "owner": "generated", "why": "fichiers déposés par les utilisateurs", "source": "l'interface de dépôt" },
+
+    { "glob": "public/api.php", "owner": "B" },
+    { "glob": "src/db.php", "owner": "B" },
+    { "glob": "src/embed.php", "owner": "B" },
+    { "glob": "src/extract.php", "owner": "B" },
+    { "glob": "src/documents.php", "owner": "B" },
+    { "glob": "src/search.php", "owner": "B" },
+    { "glob": "src/api_auth.php", "owner": "B" },
+    { "glob": "src/coords.php", "owner": "B" },
+    { "glob": "src/upload.php", "owner": "B" },
+    { "glob": "sql/**", "owner": "B" },
+    { "glob": "bin/umap*", "owner": "B" },
+
+    { "glob": "src/ai/**", "owner": "C" },
+    { "glob": "src/llm*.php", "owner": "C" },
+    { "glob": "src/chat*.php", "owner": "C" },
+    { "glob": "src/credits*.php", "owner": "C" },
+    { "glob": "src/billing/**", "owner": "C" },
+    { "glob": "src/invoice*.php", "owner": "C" },
+    { "glob": "src/log*.php", "owner": "C" },
+    { "glob": "src/costs*.php", "owner": "C" },
+    { "glob": "src/stats*.php", "owner": "C" },
+
+    { "glob": "src/web/**", "owner": "A" },
+    { "glob": "public/**", "owner": "A" },
+    { "glob": "templates/**", "owner": "A" },
+    { "glob": "front/**", "owner": "A" },
+    { "glob": "assets/**", "owner": "A" },
+    { "glob": "infra/**", "owner": "A" },
+    { "glob": "bin/create-user.php", "owner": "A" },
+    { "glob": "tests/e2e/**", "owner": "A" },
+    { "glob": "tests/front/**", "owner": "A" },
+    { "glob": "tests/web/**", "owner": "A" },
+    { "glob": "package.json", "owner": "A" },
+    { "glob": "package-lock.json", "owner": "A" },
+    { "glob": "vite.config.*", "owner": "A" },
+    { "glob": "vitest.config.*", "owner": "A" },
+    { "glob": "playwright.config.*", "owner": "A" },
+    { "glob": "eslint.config.*", "owner": "A" },
+    { "glob": ".prettierrc*", "owner": "A" },
+    { "glob": ".prettierignore", "owner": "A" },
+
+    { "glob": "src/**", "owner": "unknown", "hint": "Les fichiers PHP de A vont dans src/web/. Les autres fichiers de src/ appartiennent à B ou C." },
+    { "glob": "bin/**", "owner": "unknown", "hint": "Seul bin/create-user.php est à A." },
+
+    { "glob": "**", "owner": "shared" }
+  ]
+}
