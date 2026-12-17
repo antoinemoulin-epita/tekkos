@@ -49,41 +49,41 @@ Aucun jalon du prof : travail hors cours, sans bloquer une preuve de jalon.
 | P1-07 | Prisme v0 (géométrie procédurale) et matériau verre | 1 | hors jalon | P1-05 | fait (prisme procédural, en attendant l'asset A1) | 1 h | 04 |
 | P1-08 | Galaxie v0 : `Points` + shader, constellations, couleurs par type ; `galaxy_data.php` avec repli | 1 | hors jalon | P1-04, R-B-01 | en cours (galaxie prête ; étoiles réelles dès que R-B-01 existe) | 1 h | 04 |
 | P1-09 | fx-lab : page PHP, `lab/fx-lab.js`, préréglages, fixtures, `t` et `freeze`, API de debug | 1 | hors jalon | P1-04 | fait | 1 h | 04 |
-| P1-10 | Captures Playwright des images fx-lab et références visuelles | 1 | hors jalon | P1-09 | à faire | 0,5 h | 04 |
+| P1-10 | Captures Playwright des images fx-lab et références visuelles | 1 | hors jalon | P1-09 | fait (persistance.spec.js ; captures fx-lab dans tests/e2e/lab/, projet gpu) | 0,5 h | 04 |
 | P1-11 | `bridge/pages.js` : cycle de vie htmx, persistance du canvas vérifiée par un test (le module existe, le test de persistance reste à écrire) | 1 | hors jalon | P1-04 | fait | 0,5 h | 04 |
 
 ## Palier 2 : cœur RAG visuel (ne se coupe jamais)
 
 | Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
 |---|---|---|---|---|---|---|---|
-| P2-01 | `chat_stream.php` + `src/web/sse.php` + `bridge/sse.js` (parseur, annulation), tests | 2 | hors jalon | C-01 | à faire | 2 h | 05b |
-| P2-02 | Chat amélioré : formulaire intercepté si JS, POST classique conservé en repli | 2 | hors jalon | P2-01 | à faire | 1 h | 05b |
-| P2-M4-01 | `ui/upload.js` : XHR, progression, glisser-déposer accessible | 2 | hors jalon | P0-06 | à faire | 1,5 h | 05a |
-| P2-M4-02 | `upload.php` : réponse JSON avec `chunk_count` et `chunks` | 2 | hors jalon | R-B-01, R-B-02 | à faire | 1 h | 05a |
-| P2-M4-03 | `PaperSheet` + shader de dissolution | 2 | hors jalon | P1-04 | à faire | 2 h | 05a |
-| P2-M4-04 | Séquence `m04-depot` + erreurs | 2 | hors jalon | P2-M4-01..03 | à faire | 2 h | 05a |
-| P2-M5-01 | `Probe` + condensation SplitText | 2 | hors jalon | P1-04 | à faire | 2 h | 05b |
-| P2-M5-02 | `Shockwave` + coloration par distance dans le shader de la galaxie | 2 | hors jalon | P1-08 | à faire | 2,5 h | 05b |
-| P2-M5-03 | Allumage du top-K + étiquettes (troika sans worker) | 2 | hors jalon | P2-M5-02 | à faire | 1,5 h | 05b |
-| P2-M5-04 | `Threads` + `Capsule` + lueur du prisme | 2 | hors jalon | P2-M5-03 | à faire | 2 h | 05b |
-| P2-M5-05 | Cadran des distances (`ui/dial.js`, SVG accessible) | 2 | hors jalon | – | à faire | 1,5 h | 05b |
-| P2-M5-06 | Citations : parseur `[n]`, puces, liens phrase et étoile | 2 | hors jalon | P2-01 | à faire | 1,5 h | 05b |
-| P2-M5-07 | Séquence `m05-question` pilotée par événements, délais, annulation | 2 | hors jalon | tout M5 | à faire | 3 h | 05b |
-| P2-M6-01 | `source.php` et `file.php` | 2 | hors jalon | R-B-03, R-B-04 | à faire | 1 h | 05c |
-| P2-M6-02 | `PdfPage` : pdfjs-dist 6, `useWasm: false`, worker par `?url`, recherche de la page, surlignage | 2 | hors jalon | P2-M6-01 | à faire | 3 h | 05c |
-| P2-M6-03 | Séquence `m06-source` + panneau HTML | 2 | hors jalon | P2-M6-02 | à faire | 1,5 h | 05c |
-| P2-M7-01 | Séquence `m07-introuvable` + `ThresholdRing` + messages | 2 | hors jalon | P2-M5-05 | à faire | 1,5 h | 05c |
+| P2-01 | `chat_stream.php` + `src/web/sse.php` + `bridge/sse.js` (parseur, annulation), tests | 2 | hors jalon | C-01 | fait (repli provisoire tant que C-01 manque) | 2 h | 05b |
+| P2-02 | Chat amélioré : formulaire intercepté si JS, POST classique conservé en repli | 2 | hors jalon | P2-01 | fait | 1 h | 05b |
+| P2-M4-01 | `ui/upload.js` : XHR, progression, glisser-déposer accessible | 2 | hors jalon | P0-06 | fait | 1,5 h | 05a |
+| P2-M4-02 | `upload.php` : réponse JSON avec `chunk_count` et `chunks` | 2 | hors jalon | R-B-01, R-B-02 | en cours (chunk_count null tant que R-B-01 manque) | 1 h | 05a |
+| P2-M4-03 | `PaperSheet` + shader de dissolution | 2 | hors jalon | P1-04 | fait | 2 h | 05a |
+| P2-M4-04 | Séquence `m04-depot` + erreurs | 2 | hors jalon | P2-M4-01..03 | fait | 2 h | 05a |
+| P2-M5-01 | `Probe` + condensation SplitText | 2 | hors jalon | P1-04 | fait | 2 h | 05b |
+| P2-M5-02 | `Shockwave` + coloration par distance dans le shader de la galaxie | 2 | hors jalon | P1-08 | fait | 2,5 h | 05b |
+| P2-M5-03 | Allumage du top-K + étiquettes (troika sans worker) | 2 | hors jalon | P2-M5-02 | fait | 1,5 h | 05b |
+| P2-M5-04 | `Threads` + `Capsule` + lueur du prisme | 2 | hors jalon | P2-M5-03 | fait | 2 h | 05b |
+| P2-M5-05 | Cadran des distances (`ui/dial.js`, SVG accessible) | 2 | hors jalon | – | fait | 1,5 h | 05b |
+| P2-M5-06 | Citations : parseur `[n]`, puces, liens phrase et étoile | 2 | hors jalon | P2-01 | fait (vérifié par Vitest tant que C-01 manque) | 1,5 h | 05b |
+| P2-M5-07 | Séquence `m05-question` pilotée par événements, délais, annulation | 2 | hors jalon | tout M5 | fait | 3 h | 05b |
+| P2-M6-01 | `source.php` et `file.php` | 2 | hors jalon | R-B-03, R-B-04 | en cours (file.php fait avec repli ; source.php attend R-B-03) | 1 h | 05c |
+| P2-M6-02 | `PdfPage` : pdfjs-dist 6, `useWasm: false`, worker par `?url`, recherche de la page, surlignage | 2 | hors jalon | P2-M6-01 | fait | 3 h | 05c |
+| P2-M6-03 | Séquence `m06-source` + panneau HTML | 2 | hors jalon | P2-M6-02 | fait (extrait affiché tant que R-B-03 manque) | 1,5 h | 05c |
+| P2-M7-01 | Séquence `m07-introuvable` + `ThresholdRing` + messages | 2 | hors jalon | P2-M5-05 | fait | 1,5 h | 05c |
 
 ## Palier 3 : mise en scène
 
 | Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
 |---|---|---|---|---|---|---|---|
 | P3-M1-01 | Préchargeur relié au chargement réel, séquence `m01-ouverture`, bouton Passer | 3 | hors jalon | P1-05, P1-07 | à faire | 4 h | 06 |
-| P3-M2-01 | Fixtures de démonstration (annoncées), contenu des 5 chapitres | 3 | hors jalon | P1-08 | à faire | 3 h | 06 |
+| P3-M2-01 | Fixtures de démonstration (annoncées), contenu des 5 chapitres | 3 | hors jalon | P1-08 | en cours (contenu des 5 chapitres fait ; fixtures de la séquence à faire) | 3 h | 06 |
 | P3-M2-02 | Séquence `m02-recit` : ScrollTrigger + Lenis, variantes mobile et mouvement réduit | 3 | hors jalon | P3-M2-01 | à faire | 6 h | 06 |
 | P3-M3-01 | Séquence `m03-plongee` : dispersion des étoiles d'exemple, vol, apparition des vraies | 3 | hors jalon | P1-08, P1-11 | à faire | 3 h | 06 |
-| P3-SON-01 | `audio/sound.js` (Howler, sprite, sourdine), sons branchés aux séquences | 3 | hors jalon | P2-M5-07 | à faire | 3 h | 06 |
-| P3-IMG-01 | Images de repli par chapitre (niveau repli) | 3 | hors jalon | P3-M2-01 | à faire | 2 h | 06 |
+| P3-SON-01 | `audio/sound.js` (Howler, sprite, sourdine), sons branchés aux séquences | 3 | hors jalon | P2-M5-07 | fait (sons créés pour le projet) | 3 h | 06 |
+| P3-IMG-01 | Images de repli par chapitre (niveau repli) | 3 | hors jalon | P3-M2-01 | fait (SVG en ligne) | 2 h | 06 |
 
 ## Palier 4 : démesure (coupé en premier)
 
