@@ -14,11 +14,11 @@ Ordre d'exécution confirmé (THE_PLAN §12) : 02, 03a, 03b (H1 à H5) ; 04 ; 03
 
 | Id | Titre | Palier | Jalon | Dépend de | Statut | Estimation | Prompt |
 |---|---|---|---|---|---|---|---|
-| P0-01 | Prod en HTTPS, vhost propre, script de déploiement | 0 | H1 | – | en cours | 1 h | 02 |
-| P0-02 | Environnement local Docker identique à la prod (+ Mailpit) | 0 | H1 | – | en cours | 1 h | 02 |
-| P0-03 | Socle PHP A, outillage front, gabarit, styles | 0 | H5 | P0-02 | en cours | 2 h | 03a |
+| P0-01 | Prod en HTTPS, vhost propre, script de déploiement | 0 | H1 | – | en cours (fichiers prêts, commandes serveur à lancer par Antoine : infra/MIGRATION-SERVEUR.md) | 1 h | 02 |
+| P0-02 | Environnement local Docker identique à la prod (+ Mailpit) | 0 | H1 | – | fait | 1 h | 02 |
+| P0-03 | Socle PHP A, outillage front, gabarit, styles | 0 | H5 | P0-02 | fait | 2 h | 03a |
 | P0-04 | Connexion, déconnexion, limitation des tentatives | 0 | H5 | P0-03 ; R-B-08, C-03 (replis) | en cours | 1 h | 03a |
-| P0-05 | Comptes de test Alice et Bruno vérifiés, compte admin, `bin/create-user.php` | 0 | H1 | P0-03 | en cours | 0,5 h | 03a |
+| P0-05 | Comptes de test Alice et Bruno vérifiés, compte admin, `bin/create-user.php` | 0 | H1 | P0-03 | fait (local ; à refaire sur la prod) | 0,5 h | 03a |
 | P0-06 | Documents : liste, dépôt (TXT puis PDF et DOCX), édition, suppression | 0 | H5 puis H9 | P0-03 ; R-B-01, R-B-02 (replis) | à faire | 1,5 h | 03b |
 | P0-07 | Chat de base (sans streaming) : réponse, sources, « introuvable », erreurs | 0 | H5 | P0-06 ; C-01 (repli) | à faire | 1 h | 03b |
 | P0-08 | Inscription et validation par e-mail | 0 | H9 | P0-04 ; R-B-08 | à faire | 1 h | 03c |
