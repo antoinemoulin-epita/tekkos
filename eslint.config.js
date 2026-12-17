@@ -31,11 +31,20 @@ export default [
     },
   },
   {
-    files: ['*.config.js', 'tests/e2e/**/*.js', '.claude/hooks/**/*.mjs'],
+    files: ['*.config.js', '.claude/hooks/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
       globals: { ...globals.node },
+    },
+  },
+  {
+    // Tests de bout en bout : Node, plus le code passé à page.evaluate() qui s'exécute dans le navigateur.
+    files: ['tests/e2e/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: { ...globals.node, ...globals.browser },
     },
   },
   {
