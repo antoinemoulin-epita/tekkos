@@ -28,10 +28,10 @@ $t = lab_param('t', '/^\d{1,2}(\.\d{1,3})?$/');
 $seed = lab_param('seed', '/^\d{1,6}$/');
 
 $params = [
-    'play' => lab_param('play', '/^m(0[1-9]|10)$/'),
+    'play' => lab_param('play', '/^(m(0[1-9]|10)|monde|prisme|galaxie)$/'),
     'seed' => $seed === null ? 1 : (int) $seed,
     'quality' => lab_param('quality', '/^(ultra|haute|basse|repli)$/'),
-    'data' => lab_param('data', '/^demo$/') ?? 'demo',
+    'data' => lab_param('data', '/^(demo|empty)$/') ?? 'demo',
     't' => $t === null ? null : (float) $t,
     'freeze' => lab_param('freeze', '/^1$/') !== null,
     'debug' => lab_param('debug', '/^1$/') !== null,

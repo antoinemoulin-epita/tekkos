@@ -9,5 +9,6 @@
 <section class="pointer-events-none select-none">
     <h1 class="font-display text-2xl text-ink">Laboratoire d'effets</h1>
     <p class="mt-1 text-sm text-dim">Données d'exemple, inventées pour les essais : aucune ne vient d'un compte réel.</p>
+    <p data-lab-status class="mt-1 text-sm text-dim"></p>
 </section>
 <?= json_script('fx-lab-params', $params) ?>

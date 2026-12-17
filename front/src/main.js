@@ -1,7 +1,7 @@
 /**
  * Point d'entrée du front de Tekkos.
  * Couche 2 (interface HTML) : styles, htmx, jeton CSRF, cycle de vie des pages, navigation mobile.
- * Le monde 3D (couche 1) sera chargé plus tard, de façon différée, sans retarder l'HTML.
+ * Le monde 3D (couche 1) est chargé ensuite, de façon différée, sans retarder l'HTML.
  */
 import './styles/app.css';
 import htmx from 'htmx.org';
@@ -9,6 +9,8 @@ import { csrfToken } from './bridge/csrf.js';
 import { initPages } from './bridge/pages.js';
 import { initNav } from './ui/nav.js';
 import { initCopy } from './ui/copy.js';
+// Importé avant initPages() : enregistre aussi le contrôleur de la page fx-lab.
+import { startWorld } from './boot/world-loader.js';
 
 document.documentElement.classList.add('js');
 window.htmx = htmx;
@@ -22,3 +24,6 @@ document.addEventListener('htmx:configRequest', (event) => {
 initNav();
 initCopy();
 initPages();
+
+// Monde 3D (couche 1) : chargé après le premier affichage, jamais au niveau « repli ».
+startWorld();

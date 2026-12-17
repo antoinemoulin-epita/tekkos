@@ -77,7 +77,21 @@ $fullTitle = $title === 'Tekkos' ? 'Tekkos' : $title . ' · Tekkos';
             <footer class="border-t border-line">
                 <div class="mx-auto flex w-full max-w-5xl flex-col gap-2 px-4 py-6 text-sm text-dim sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <p>Tekkos, assistant métier pour PME. Les réponses viennent uniquement de vos documents.</p>
-                    <p>Projet Web EPITA, 2026.</p>
+                    <div class="flex flex-wrap items-center gap-4">
+                        <?php /* Menu « Effets » : affiché et piloté par front/src/ui/quality-toggle.js (inutile sans JS). */ ?>
+                        <form data-quality-menu hidden hx-boost="false" class="flex items-center gap-2">
+                            <label for="quality-select">Effets</label>
+                            <select id="quality-select" name="quality" class="select">
+                                <option value="auto">Automatique</option>
+                                <option value="ultra">Ultra</option>
+                                <option value="haute">Haute</option>
+                                <option value="basse">Basse</option>
+                                <option value="repli">Sans 3D</option>
+                            </select>
+                            <span data-quality-current class="sr-only"></span>
+                        </form>
+                        <p>Projet Web EPITA, 2026.</p>
+                    </div>
                 </div>
             </footer>
         </div>
