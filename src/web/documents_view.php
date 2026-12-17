@@ -30,6 +30,15 @@ const DOC_DESCRIPTION_MAX = 2000;
 const CHAT_QUESTION_MAX = 1000;
 const CHAT_EXCERPT_MAX = 300;
 
+/**
+ * Limites par utilisateur (relecture sécurité, constat S6) : chaque question et chaque dépôt appellent le service
+ * d'embeddings, dont le quota est partagé par tout le site. Un seul compte ne doit pas pouvoir l'épuiser.
+ */
+const CHAT_RATE_MAX = 20;
+const CHAT_RATE_WINDOW = 300;
+const UPLOAD_RATE_MAX = 30;
+const UPLOAD_RATE_WINDOW = 3600;
+
 /** Type court (pdf, docx, txt) d'un type MIME, ou null s'il n'est pas accepté. */
 function doc_type(string $mime): ?string
 {

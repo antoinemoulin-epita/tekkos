@@ -52,6 +52,14 @@ if ($method === 'POST') {
         $view['old'] = ['title' => $title['value'], 'description' => $description['value']];
         $view['fieldErrors'] = array_filter(['title' => $title['error'], 'description' => $description['error']]);
 
+        if ($view['fieldErrors'] === [] && rate_limit_hit('upload', (string) $userId, UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW)) {
+            http_response_code(429);
+            header('Retry-After: ' . rate_limit_wait('upload', (string) $userId, UPLOAD_RATE_MAX, UPLOAD_RATE_WINDOW));
+            $view['uploadError'] = human_error('trop_de_depots');
+            $view['documents'] = doc_list_for_view($userId);
+            render('pages/documents', $view);
+            exit;
+        }
         if ($view['fieldErrors'] === []) {
             $stored = null;
             try {

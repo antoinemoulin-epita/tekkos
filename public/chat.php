@@ -45,6 +45,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if ($question['error'] !== null) {
         http_response_code(422);
         $view['questionError'] = $question['value'] === '' ? 'Écrivez votre question.' : $question['error'];
+    } elseif ($documents !== [] && rate_limit_hit('chat', (string) $userId, CHAT_RATE_MAX, CHAT_RATE_WINDOW)) {
+        http_response_code(429);
+        header('Retry-After: ' . rate_limit_wait('chat', (string) $userId, CHAT_RATE_MAX, CHAT_RATE_WINDOW));
+        $view['chatError'] = ['message' => human_error('trop_de_questions'), 'noCredits' => false];
     } elseif ($documents !== []) {
         $threshold = chatview_threshold();
         $types = doc_types_by_id($documents);
