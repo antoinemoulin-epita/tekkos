@@ -45,6 +45,8 @@ if (is_array($stats) && is_array($stats['per_day'] ?? null)) {
 render('pages/admin/index', [
     'title' => 'Administration',
     'page' => 'admin',
+    // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+    'stage' => 'center',
     'viewer' => $admin,
     'statsAvailable' => is_array($stats),
     'users' => $users,

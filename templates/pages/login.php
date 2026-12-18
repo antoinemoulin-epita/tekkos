@@ -9,7 +9,7 @@
 
 $hasError = $formError !== null;
 ?>
-<section class="mx-auto w-full max-w-md">
+<section class="mx-auto w-full max-w-md stage:ml-0">
     <div class="card">
         <header>
             <h1 class="text-4xl">Connexion</h1>

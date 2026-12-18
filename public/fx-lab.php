@@ -41,6 +41,7 @@ $params = [
 render('pages/fx-lab', [
     'title' => 'Laboratoire d\'effets',
     'page' => 'fx-lab',
+    'stage' => 'center',
     'viewer' => current_user(),
     'params' => $params,
 ]);

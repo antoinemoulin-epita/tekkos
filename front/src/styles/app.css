@@ -32,6 +32,9 @@
   --color-alert: #ff4d5e;
   --color-cold: #6fa8ff;
   --color-focus: #ffe08a;
+
+  /* Largeur à partir de laquelle la page « scène » met l'interface dans une colonne à gauche (variante stage:). */
+  --breakpoint-stage: 68.75rem;
 }
 
 /* Thème Basecoat (jetons façon shadcn) recalé sur la palette du Prisme. Le site est toujours sombre. */
@@ -429,4 +432,28 @@ html.world-map [data-map-panel] {
 /* Document mis en avant sur la carte (bouton Centrer, clic sur une étoile). */
 [data-map-item][data-map-current] {
   border-color: var(--c-focus);
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Mise en page scène : contrat data-stage sur #page (templates/layout.php, variable $stage de render()).
+ * - side : à partir de 1100 px (variante stage:), l'interface tient dans une colonne à gauche, alignée sur
+ *   l'en-tête ; [data-stage-area] couvre la zone libre de droite, et la caméra centre la scène dans son
+ *   rectangle (getBoundingClientRect). En dessous de 1100 px, rien ne change.
+ * - center : pas de colonne ni de [data-stage-area] : la scène est au centre de l'écran.
+ * - none : la page gère sa mise en page elle-même (accueil, pages d'erreur).
+ * --------------------------------------------------------------------------------------------- */
+:root {
+  /* Largeur de la colonne de lecture (608 px) et écart entre la colonne et la zone de la scène. */
+  --stage-column: 38rem;
+  --stage-gutter: 2rem;
+}
+
+/* Zone vide, décorative : jamais de clic ni de lecture d'écran. Masquée sous 1100 px (classes du gabarit). */
+[data-stage-area] {
+  position: fixed;
+  inset-block: 0;
+  right: 0;
+  /* Bord gauche du conteneur de l'en-tête (max-w-5xl centré, marge sm:px-6), plus la colonne et l'écart. */
+  left: calc(max(0px, (100% - 64rem) / 2) + 1.5rem + var(--stage-column) + var(--stage-gutter));
+  pointer-events: none;
 }

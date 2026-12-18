@@ -20,6 +20,8 @@ $result = adminview_call_list('admin_costs', $filters);
 render('pages/admin/costs', [
     'title' => 'Coûts IA',
     'page' => 'admin',
+    // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+    'stage' => 'center',
     'viewer' => $admin,
     'filters' => $filters,
     'result' => $result,

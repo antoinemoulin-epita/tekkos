@@ -7,7 +7,7 @@
  * @var array<string, string> $errors
  */
 ?>
-<section class="mx-auto w-full max-w-md">
+<section class="mx-auto w-full max-w-md stage:ml-0">
     <div class="card">
         <?php if ($valid) : ?>
             <header>

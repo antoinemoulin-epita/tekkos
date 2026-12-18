@@ -108,7 +108,7 @@ function render_error_page(int $code, array $data = []): void
             header('Retry-After: ' . max(1, $data['retryAfter']));
         }
     }
-    $data += ['title' => ERROR_PAGES[$code], 'page' => 'error', 'code' => $code];
+    $data += ['title' => ERROR_PAGES[$code], 'page' => 'error', 'stage' => 'none', 'code' => $code];
     if ($code === 500) {
         // Pas d'accès à la base pour afficher l'en-tête : elle est peut-être la cause de l'erreur.
         $data += ['viewer' => null];

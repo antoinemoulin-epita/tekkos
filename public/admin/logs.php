@@ -20,6 +20,8 @@ $result = adminview_call_list('admin_logs', $filters);
 render('pages/admin/logs', [
     'title' => 'Journaux',
     'page' => 'admin',
+    // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+    'stage' => 'center',
     'viewer' => $admin,
     'filters' => $filters,
     'result' => $result,

@@ -46,6 +46,8 @@ if (array_key_exists('delete', $_GET)) {
     render('pages/admin/documents-confirm', [
         'title' => 'Supprimer un document',
         'page' => 'admin',
+        // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+        'stage' => 'center',
         'viewer' => $admin,
         'doc' => $doc,
         'ownerFilter' => $ownerFilter,
@@ -67,6 +69,8 @@ $result = adminview_documents_page($ownerFilter, $pageNumber);
 render('pages/admin/documents', [
     'title' => 'Documents',
     'page' => 'admin',
+    // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+    'stage' => 'center',
     'viewer' => $admin,
     'documents' => $result['rows'],
     'total' => $result['total'],

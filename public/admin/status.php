@@ -88,6 +88,8 @@ if (($_GET['confirm'] ?? null) === 'on') {
     render('pages/admin/status-confirm', [
         'title' => 'Simuler une panne',
         'page' => 'admin',
+        // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+        'stage' => 'center',
         'viewer' => $admin,
     ]);
     exit;
@@ -96,6 +98,8 @@ if (($_GET['confirm'] ?? null) === 'on') {
 render('pages/admin/status', [
     'title' => 'Statut IA',
     'page' => 'admin',
+    // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+    'stage' => 'center',
     'viewer' => $admin,
     'providers' => statusview_providers(),
     'chaos' => $chaos,

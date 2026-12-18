@@ -7,7 +7,7 @@
  * @var string|null $formError
  */
 ?>
-<section class="mx-auto w-full max-w-md">
+<section class="mx-auto w-full max-w-md stage:ml-0">
     <div class="card">
         <header>
             <h1 class="text-4xl">Mot de passe oublié</h1>

@@ -14,4 +14,4 @@ if (current_user() !== null) {
     redirect('/dashboard.php');
 }
 
-render('pages/home', ['title' => 'Tekkos', 'page' => 'home', 'facts' => rag_facts()]);
+render('pages/home', ['title' => 'Tekkos', 'page' => 'home', 'stage' => 'none', 'facts' => rag_facts()]);

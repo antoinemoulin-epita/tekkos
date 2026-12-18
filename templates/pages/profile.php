@@ -16,7 +16,7 @@
         <p class="text-dim">Connecté avec <span class="break-all text-ink"><?= e($viewer['email']) ?></span>.</p>
     </header>
 
-    <div class="grid gap-6 lg:grid-cols-2">
+    <div class="grid gap-6 lg:grid-cols-2 stage:grid-cols-1">
         <section class="card" aria-labelledby="identity-title">
             <header>
                 <h2 id="identity-title" class="text-2xl">Identité</h2>

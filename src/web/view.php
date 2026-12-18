@@ -82,7 +82,9 @@ function partial(string $name, array $data = []): string
  * Affiche une page complète : le gabarit dans le layout.
  *
  * Variables reconnues par le layout : title (titre de l'onglet), page (valeur de data-page sur #page),
- * noHistory (true sur les pages sensibles : hx-history="false", la page n'est pas gardée dans l'historique htmx).
+ * noHistory (true sur les pages sensibles : hx-history="false", la page n'est pas gardée dans l'historique htmx),
+ * stage (mise en page « scène », data-stage sur #page : 'side' par défaut, 'center' pour le fx-lab et la carte,
+ * 'none' pour l'accueil des visiteurs et les pages d'erreur ; voir templates/layout.php).
  * Le code HTTP se fixe avant l'appel avec http_response_code().
  */
 function render(string $template, array $data = [], string $layout = 'layout'): void
@@ -91,6 +93,7 @@ function render(string $template, array $data = [], string $layout = 'layout'): 
         'title' => 'Tekkos',
         'page' => 'page',
         'noHistory' => false,
+        'stage' => 'side',
         'viewer' => function_exists('current_user_safe') ? current_user_safe() : null,
     ];
     $content = render_to_string($template, $data);

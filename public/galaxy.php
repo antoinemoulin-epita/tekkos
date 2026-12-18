@@ -25,6 +25,7 @@ $query = mapview_query($_GET['q'] ?? null);
 render('pages/galaxy', [
     'title' => 'Carte de vos documents',
     'page' => 'map',
+    'stage' => 'center',
     'viewer' => $user,
     'documents' => $documents,
     'shown' => mapview_filter($documents, $types, $query),

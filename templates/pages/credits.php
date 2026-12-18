@@ -65,7 +65,7 @@
         <?php elseif ($offers === []) : ?>
             <p class="text-dim">Aucune offre n'est proposée pour le moment.</p>
         <?php else : ?>
-            <ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 stage:grid-cols-2">
                 <?php foreach ($offers as $offer) : ?>
                     <li class="card" data-offer="<?= e($offer['id']) ?>">
                         <header>

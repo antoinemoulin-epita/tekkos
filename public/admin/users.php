@@ -94,6 +94,8 @@ if (array_key_exists('confirm', $_GET)) {
     render('pages/admin/users-confirm', [
         'title' => $mode === 'delete' ? 'Supprimer un compte' : 'Désactiver un compte',
         'page' => 'admin',
+        // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+        'stage' => 'center',
         'viewer' => $admin,
         'mode' => $mode,
         'target' => public_user($target),
@@ -109,6 +111,8 @@ $list = adminview_list_users($search, $pageNumber);
 render('pages/admin/users', [
     'title' => 'Utilisateurs',
     'page' => 'admin',
+    // Administration : pleine largeur pour les tableaux et les filtres, sans colonne de lecture (data-stage).
+    'stage' => 'center',
     'viewer' => $admin,
     'users' => array_map('public_user', $list['rows']),
     'total' => $list['total'],

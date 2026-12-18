@@ -35,7 +35,7 @@ $step = 'font-mono text-xs uppercase tracking-[0.2em]';
 $heading = 'text-4xl text-balance sm:text-5xl lg:text-6xl';
 $lead = 'text-base leading-relaxed text-ink sm:text-lg';
 $aside = 'text-base leading-relaxed text-dim';
-$stage = 'mx-auto w-full max-w-md lg:max-w-none';
+$chapterStage = 'mx-auto w-full max-w-md lg:max-w-none';
 $figures = 'grid grid-cols-2 gap-4';
 $figure = 'flex flex-col-reverse justify-end gap-2 border-l border-line pl-4';
 $figureLabel = 'text-sm text-dim';
@@ -88,7 +88,7 @@ $figureValue = 'font-display text-5xl leading-none tabular-nums';
                 <li><?= partial('doc-type', ['type' => 'docx']) ?></li>
             </ul>
         </div>
-        <div data-chapter-stage class="<?= e($stage) ?>">
+        <div data-chapter-stage class="<?= e($chapterStage) ?>">
             <?= partial('home-illustrations', ['chapter' => 1, 'facts' => $facts]) ?>
         </div>
     </section>
@@ -115,7 +115,7 @@ $figureValue = 'font-display text-5xl leading-none tabular-nums';
                 </div>
             </dl>
         </div>
-        <div data-chapter-stage class="<?= e($stage) ?>">
+        <div data-chapter-stage class="<?= e($chapterStage) ?>">
             <?= partial('home-illustrations', ['chapter' => 2, 'facts' => $facts]) ?>
         </div>
     </section>
@@ -139,7 +139,7 @@ $figureValue = 'font-display text-5xl leading-none tabular-nums';
                 </div>
             </dl>
         </div>
-        <div data-chapter-stage class="<?= e($stage) ?>">
+        <div data-chapter-stage class="<?= e($chapterStage) ?>">
             <?= partial('home-illustrations', ['chapter' => 3, 'facts' => $facts]) ?>
         </div>
     </section>
@@ -166,7 +166,7 @@ $figureValue = 'font-display text-5xl leading-none tabular-nums';
                 </div>
             </dl>
         </div>
-        <div data-chapter-stage class="<?= e($stage) ?>">
+        <div data-chapter-stage class="<?= e($chapterStage) ?>">
             <?= partial('home-illustrations', ['chapter' => 4, 'facts' => $facts]) ?>
         </div>
     </section>
@@ -190,7 +190,7 @@ $figureValue = 'font-display text-5xl leading-none tabular-nums';
                 </p>
             </div>
         </div>
-        <div data-chapter-stage class="<?= e($stage) ?>">
+        <div data-chapter-stage class="<?= e($chapterStage) ?>">
             <?= partial('home-illustrations', ['chapter' => 5, 'facts' => $facts]) ?>
         </div>
     </section>
