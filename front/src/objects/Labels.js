@@ -1,7 +1,9 @@
 /**
  * Étiquettes de distance des K étoiles du top (M5, THE_PLAN §6) : « 0,43 », valeur réelle du serveur,
  * deux décimales, virgule. Texte SDF de troika (un appel de dessin par étiquette, K ≤ 16), tourné vers
- * la caméra et à taille d'écran constante. Chaude sous le seuil, froide au-delà.
+ * la caméra et à taille d'écran constante. Chaude sous le seuil, froide au-delà. Deux étoiles voisines
+ * (passages qui se suivent sur l'anneau) ne superposent pas leurs étiquettes : la suivante, dans l'ordre des
+ * rangs, descend d'une ligne.
  *
  * En basse : aucune étiquette 3D (setLabels renvoie 0) ; la liste HTML des sources et le cadran portent
  * déjà ces nombres.
@@ -19,8 +21,15 @@ const TEXT_PX = 14;
 const OFFSET_PX = { x: 11, y: 9 };
 /** Rangs révélés par défaut : toutes les étiquettes. */
 const REVEAL_ALL = 99;
+/** Désencombrement : largeur réservée par étiquette (« 0,43 »), pas d'une ligne, essais (pixels CSS). */
+const CLEAR_W = 44;
+const LINE_PX = TEXT_PX + 3;
+const CLEAR_TRIES = 6;
+/** Étiquettes au plus (K ≤ 16, marge). */
+const MAX_LABELS = 32;
 
 const _world = new Vector3();
+const _ndc = new Vector3();
 const _right = new Vector3();
 const _up = new Vector3();
 const _warm = new Color(PALETTE.answer).multiplyScalar(0.9);
@@ -49,6 +58,8 @@ export class Labels {
     /** @type {Promise<void>} */
     this._ready = Promise.resolve();
     this._opacity = new Ramp(0);
+    /** Positions d'écran des étiquettes déjà placées (désencombrement, sans allocation). */
+    this._placed = new Float32Array(MAX_LABELS * 2);
     this.reveal = REVEAL_ALL;
     this.baseMaterial = new MeshBasicMaterial({
       transparent: true,
@@ -169,8 +180,11 @@ export class Labels {
     if (space) space.updateWorldMatrix(true, false);
     _right.setFromMatrixColumn(camera.matrixWorld, 0);
     _up.setFromMatrixColumn(camera.matrixWorld, 1);
+    const width = Math.max(1, this.viewport.width);
     const height = Math.max(1, this.viewport.height);
     const opacity = this._opacity.value;
+    const placed = this._placed;
+    camera.updateMatrixWorld();
     for (let i = 0; i < this.items.length; i++) {
       const { text, local } = this.items[i];
       _world.copy(local);
@@ -181,6 +195,25 @@ export class Labels {
         .copy(_world)
         .addScaledVector(_right, OFFSET_PX.x * perPx)
         .addScaledVector(_up, OFFSET_PX.y * perPx);
+      // Désencombrement : dans l'ordre des rangs, une étiquette qui en chevauche une autre descend d'une ligne.
+      if (i < MAX_LABELS) {
+        _ndc.copy(text.position).project(camera);
+        const x = ((_ndc.x + 1) / 2) * width;
+        const y = ((1 - _ndc.y) / 2) * height;
+        let shift = 0;
+        for (let tries = 0; tries < CLEAR_TRIES; tries++) {
+          let clash = false;
+          for (let j = 0; j < i && !clash; j++) {
+            clash =
+              Math.abs(placed[j * 2] - x) < CLEAR_W && Math.abs(placed[j * 2 + 1] - (y + shift)) < LINE_PX;
+          }
+          if (!clash) break;
+          shift += LINE_PX;
+        }
+        placed[i * 2] = x;
+        placed[i * 2 + 1] = y + shift;
+        if (shift > 0) text.position.addScaledVector(_up, -shift * perPx);
+      }
       text.quaternion.copy(camera.quaternion);
       text.scale.setScalar(TEXT_PX * perPx);
       text.fillOpacity = opacity * Math.min(1, Math.max(0, this.reveal - i));

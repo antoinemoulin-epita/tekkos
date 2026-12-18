@@ -4,9 +4,12 @@
  * intérieur ténu. Un seul `Points`, donc un seul appel de dessin, quel que soit l'état (panne comprise).
  *
  * - La forme naît de la densité : les grains se serrent autour des arêtes et s'éclaircissent vers l'intérieur
- *   des faces (prism-sampling.js) ; chaque grain reste faible, aucun trait continu. Blanc aux arêtes et à la
- *   silhouette (grains vus de profil), bleu-vert vers l'intérieur, face arrière plus sombre ; quelques grains
- *   épars de la silhouette prennent une teinte spectrale (prism.vert.glsl).
+ *   des faces (prism-sampling.js) ; chaque grain reste faible, aucun trait continu. Le prisme est au centre
+ *   de l'orbe héros de la galaxie, plus petit (PRISM_SCALE) et plus lumineux que lui.
+ * - Éclairage : la lumière directionnelle commune (world/light.js, du haut à gauche et un peu de face) et la
+ *   rampe chaude : côté éclairé crème et or, côté ombre ambre et orange profond ; le prisme garde une part de
+ *   lumière propre dans l'ombre. Face arrière plus sombre ; quelques grains épars de la silhouette prennent une
+ *   teinte de feu (prism.vert.glsl).
  * - Respiration lente par un bruit (quelques pixels) ; le faisceau monte doucement.
  * - Pointeur : setPointer() (appelé par World, qui écoute la fenêtre) ; les grains proches du pointeur
  *   s'écartent puis reviennent avec un ressort. Rien en mouvement réduit, rien en basse.
@@ -36,9 +39,11 @@ import {
 } from 'three';
 import vertexShader from '../shaders/prism.vert.glsl';
 import fragmentShader from '../shaders/particle.frag.glsl';
+import { lightToWorld, warmRampColors } from '../world/light.js';
 import { PALETTE } from '../world/palette.js';
 import { mulberry32 } from '../world/rng.js';
 import { FlashGuard, MAX_FLASHES_PER_SECOND } from './flash-guard.js';
+import { PointerSpring } from './pointer-spring.js';
 import { PRISM_SHAPE, samplePrism, shardPartition } from './prism-sampling.js';
 import { approach, easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
@@ -71,20 +76,21 @@ const STATE_KEYS = Object.freeze(Object.keys(STATES.idle));
 const SPIN_RATE = Object.freeze({ idle: 0, thinking: 0.35, answer: 0.06, alert: 0 });
 
 /** Grains par niveau (surface, arêtes, faisceau et suspension compris). */
-export const PARTICLE_COUNT = Object.freeze({ ultra: 56000, haute: 38000, basse: 14000 });
+export const PARTICLE_COUNT = Object.freeze({ ultra: 38000, haute: 26000, basse: 10000 });
+/** Échelle du prisme dans l'orbe héros (la forme de prism-sampling.js fait environ 1,9 sur 2,6). */
+export const PRISM_SCALE = 0.68;
 /**
  * Apparence par niveau : diamètre de base (pixels CSS) et éclat par grain. Moins de grains en basse : chacun
  * porte plus de lumière ; la basse rend sans post-traitement (mélange dans l'espace sRGB, plus lumineux).
  */
 const LOOK = Object.freeze({
-  ultra: { size: 1.3, gain: 0.42 },
-  haute: { size: 1.4, gain: 0.55 },
-  basse: { size: 1.6, gain: 0.8 },
+  ultra: { size: 1.25, gain: 0.58 },
+  haute: { size: 1.35, gain: 0.72 },
+  basse: { size: 1.5, gain: 1.1 },
 });
-/** Bleu-vert de l'intérieur des faces, blanc des arêtes et de la silhouette, faisceau. */
-const FACE_COLOR = '#16a09c';
-const RIM_COLOR = '#f1f7ff';
-const BEAM_COLOR = '#c4ecf0';
+/** Faisceau et grains en suspension : blanc chaud doré. Part d'éclat gardée côté ombre (lumière propre). */
+const BEAM_COLOR = '#ffdcae';
+const SELF_LIGHT = 0.38;
 /** Nombre d'éclats par niveau (THE_PLAN §6 M9 ; 12 à 24). */
 export const SHARD_COUNT = Object.freeze({ ultra: 24, haute: 18, basse: 12 });
 const MAX_SHARDS = 24;
@@ -102,17 +108,10 @@ const TILT_Z = 0.16;
 const BREATHE_RATE = Math.PI * 2 * 0.6;
 /** Respiration des grains (unités du monde) : quelques pixels à l'écran. */
 const BREATH = 0.022;
-/** Pointeur : rayon d'influence (unités du monde) et ressort (pulsation, amortissement). */
-const POINTER_RADIUS = 0.42;
-const SPRING_OMEGA = 9;
-const SPRING_DAMPING = 0.42;
+/** Pointeur : rayon d'influence (unités du monde). */
+const POINTER_RADIUS = 0.36;
 /** Durée de l'entrée (s). */
 const REVEAL_DURATION = 1.4;
-
-const _ray = new Vector3();
-const _target = new Vector3();
-const _center = new Vector3();
-const _forward = new Vector3();
 
 /**
  * @typedef {{quality: string, reducedMotion?: boolean, camera?: import('three').PerspectiveCamera,
@@ -169,10 +168,8 @@ export class Prism {
     this._reveal = new Ramp(1);
     this._blinkRate = DEFAULT_BLINK;
     this._guard = new FlashGuard();
-    // Pointeur : position visée (NDC), présence, ressort.
-    this._pointer = { x: 0, y: 0, inside: false, speed: 0, lastX: 0, lastY: 0, seen: false };
-    this._spring = { value: 0, velocity: 0 };
-    this._rayDir = new Vector3(0, 0, -1);
+    // Pointeur : position visée, ressort (pointer-spring.js).
+    this._pointer = new PointerSpring();
 
     const look = LOOK[this.quality] ?? LOOK.haute;
     this.material = new ShaderMaterial({
@@ -207,10 +204,12 @@ export class Prism {
         uPointer: { value: new Vector3(0, 0, -1e4) },
         uPointerStrength: { value: 0 },
         uPointerRadius: { value: POINTER_RADIUS },
-        uFaceColor: { value: new Color(FACE_COLOR) },
-        uRimColor: { value: new Color(RIM_COLOR) },
+        uLightDir: { value: lightToWorld(null, new Vector3()) },
+        uRamp: { value: warmRampColors() },
+        uSelfLight: { value: SELF_LIGHT },
         uBeamColor: { value: new Color(BEAM_COLOR) },
-        uWarmColor: { value: new Color(PALETTE.answer).lerp(new Color(PALETTE.pdf), 0.5) },
+        // Réponse : lumière chaude (crème doré) qui monte de l'intérieur.
+        uWarmColor: { value: new Color(PALETTE.answer).lerp(new Color('#ffd08a'), 0.35) },
         uAlertColor: { value: new Color(PALETTE.alert) },
       },
       blending: AdditiveBlending,
@@ -225,6 +224,7 @@ export class Prism {
     this.points.name = 'PrismParticles';
     // Les grains sortent de la boîte englobante (éclats, pointeur, entrée) : pas d'élimination par le cadre.
     this.points.frustumCulled = false;
+    this.points.scale.setScalar(PRISM_SCALE);
 
     this.object3d = new Group();
     this.object3d.name = 'Prism';
@@ -285,16 +285,7 @@ export class Prism {
    * @param {boolean} inside
    */
   setPointer(ndcX, ndcY, inside) {
-    const p = this._pointer;
-    if (Number.isFinite(ndcX) && Number.isFinite(ndcY)) {
-      if (p.seen) p.speed += Math.hypot(ndcX - p.lastX, ndcY - p.lastY);
-      p.x = ndcX;
-      p.y = ndcY;
-      p.lastX = ndcX;
-      p.lastY = ndcY;
-      p.seen = true;
-    }
-    p.inside = Boolean(inside);
+    this._pointer.set(ndcX, ndcY, inside);
   }
 
   /** Vrai si le pointeur agit sur les grains à ce niveau et dans ce mode. */
@@ -446,7 +437,15 @@ export class Prism {
     u.uRed.value = Math.max(mix.red, alert * 0.6);
     u.uShiver.value = this.reducedMotion ? 0 : mix.shiver;
 
-    this._updatePointer(dt);
+    // Lumière : direction fixe dans le repère de la caméra, ramenée dans celui du monde.
+    lightToWorld(this.camera, u.uLightDir.value);
+    u.uPointerStrength.value = this._pointer.update(
+      dt,
+      this.camera,
+      this.object3d,
+      this.interactive,
+      u.uPointer.value,
+    );
 
     const o = this.object3d;
     o.rotation.y = t * 0.12 + this._spin;
@@ -493,46 +492,5 @@ export class Prism {
     u.uShardCenter.value.fill(0).set(centers.subarray(0, MAX_SHARDS * 3));
     u.uShardSpin.value.fill(0).set(spins.subarray(0, MAX_SHARDS * 4));
     u.uShardDrift.value.fill(0).set(drifts.subarray(0, MAX_SHARDS * 3));
-  }
-
-  /**
-   * Pointeur : rayon de la caméra vers le pointeur, suivi avec un léger retard ; force tirée par un ressort
-   * amorti vers 1 quand le pointeur bouge sur le monde, vers 0 sinon (retour avec un petit rebond).
-   * @param {number} dt
-   */
-  _updatePointer(dt) {
-    const u = this.material.uniforms;
-    const p = this._pointer;
-    const spring = this._spring;
-    const camera = this.camera;
-    const on = this.interactive && p.inside && p.seen;
-    // Plus le pointeur bouge, plus les grains s'écartent ; immobile, il garde une petite emprise.
-    const speed = Math.min(1, p.speed * 6);
-    p.speed = 0;
-    const goal = on ? 0.35 + 0.65 * speed : 0;
-    if (dt > 0.1 || !this.interactive) {
-      // Image figée, longue pause, mode sans interaction : état d'équilibre directement.
-      spring.value = this.interactive ? goal : 0;
-      spring.velocity = 0;
-    } else {
-      const accel =
-        SPRING_OMEGA * SPRING_OMEGA * (goal - spring.value) -
-        2 * SPRING_DAMPING * SPRING_OMEGA * spring.velocity;
-      spring.velocity += accel * dt;
-      spring.value += spring.velocity * dt;
-    }
-    u.uPointerStrength.value = spring.value;
-    if (!camera || Math.abs(spring.value) < 1e-4) return;
-    camera.updateMatrixWorld();
-    _ray.set(p.x, p.y, 0.5).unproject(camera).sub(camera.position).normalize();
-    // Le rayon suit le pointeur avec un léger retard (le sillage s'étire, puis se referme).
-    const follow = dt > 0.1 ? 1 : approach(dt, 14);
-    _target.copy(this._rayDir).lerp(_ray, follow).normalize();
-    this._rayDir.copy(_target);
-    // Projection dans le plan du prisme : plan face à la caméra passant par le centre du prisme.
-    this.object3d.getWorldPosition(_center);
-    const depth = Math.max(0.1, _center.sub(camera.position).dot(camera.getWorldDirection(_forward)));
-    const along = depth / Math.max(0.05, this._rayDir.dot(_forward));
-    u.uPointer.value.copy(camera.position).addScaledVector(this._rayDir, along);
   }
 }

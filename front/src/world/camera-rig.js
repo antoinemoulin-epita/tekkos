@@ -14,6 +14,10 @@
  * plus de décalage : `frameX` reste un décalage supplémentaire (0 par défaut) que les séquences peuvent
  * animer (M6 : la page de la source se cale sur l'écran et non sur la zone).
  *
+ * Ajustement : dans une zone plus étroite que FIT_ASPECT (portrait, colonne étroite), l'image est réduite
+ * d'autant (fitZoom) pour que l'orbe et son anneau tiennent dans la largeur ; ailleurs, rien ne change. Les
+ * stations sont placées pour que l'orbe occupe environ la moitié de la hauteur de la zone.
+ *
  * Immersion : à 1, l'image est agrandie autour du centre de la scène (zoom de la caméra) : l'action remplit
  * sa zone. L'agrandissement dépend de la place (rapport largeur sur hauteur de la zone, immersionRoom) :
  * IMMERSE_ZOOM dans une zone large, presque rien dans une zone étroite (portrait, colonne de droite à
@@ -37,19 +41,21 @@ import { EASES } from '../sequences/eases.js';
 
 /** @type {Readonly<Record<string, Station>>} */
 export const STATIONS = Object.freeze({
-  home: { position: [0, 1.2, 15], target: [0, 0, 0] },
-  auth: { position: [2.5, 1.5, 16], target: [0, 0, 0] },
-  dashboard: { position: [-5.5, 3.2, 14], target: [0, 0, 0] },
-  documents: { position: [6, -1.8, 14.5], target: [0, 0, 0] },
-  chat: { position: [0, 0.6, 9], target: [0, 0.1, 0] },
-  map: { position: [0, 10, 24], target: [0, 0, 0] },
-  default: { position: [2.5, 1.5, 16], target: [0, 0, 0] },
+  // L'orbe (rayon 2,9) occupe environ la moitié de la hauteur à 15,5 ou 16 unités.
+  home: { position: [0, 1.3, 15.5], target: [0, 0, 0] },
+  // Angles voisins d'une page à l'autre : l'anneau reste une bande fine vue un peu d'au-dessus.
+  auth: { position: [2.4, 2.2, 15.8], target: [0, 0, 0] },
+  dashboard: { position: [-3.6, 0.7, 15.3], target: [0, 0, 0] },
+  documents: { position: [4.2, 3, 14.8], target: [0, 0, 0] },
+  chat: { position: [0, 0.9, 13.5], target: [0, 0.1, 0] },
+  map: { position: [0, 6.5, 16.5], target: [0, 0, 0] },
+  default: { position: [2.4, 2.2, 15.8], target: [0, 0, 0] },
   // Stations de fx-lab.
-  'lab-prism': { position: [0, 0.5, 6.5], target: [0, 0, 0] },
-  'lab-galaxy': { position: [0, 7, 25], target: [0, 0, 0] },
+  'lab-prism': { position: [0, 0.4, 6.2], target: [0, 0, 0] },
+  'lab-galaxy': { position: [0, 4.5, 16.5], target: [0, 0, 0] },
   // Préréglages du palier 2 : la sonde des préréglages est en (1,2 ; 0,7 ; 4,2).
   'lab-probe': { position: [1.6, 1.5, 10.2], target: [1.2, 0.7, 4.2] },
-  'lab-question': { position: [1.5, 3, 20], target: [1.5, 0.8, 0] },
+  'lab-question': { position: [1.2, 2.6, 18], target: [1.2, 0.6, 0] },
 });
 
 const PAGE_STATIONS = Object.freeze({
@@ -70,6 +76,13 @@ export const IMMERSE_ZOOM = 0.14;
 /** Rapports largeur sur hauteur de la zone : sans place pour l'immersion, puis toute la place. */
 const ROOM_NONE = 0.45;
 const ROOM_FULL = 1;
+/**
+ * Rapport largeur sur hauteur de la zone sous lequel l'image est réduite (fitZoom) : l'anneau des documents
+ * (environ 6,5 unités de large) tient alors dans la largeur de la zone, aux stations (15,5 à 16 unités).
+ */
+export const FIT_ASPECT = 0.7;
+/** Réduction maximale (zones très étroites). */
+const FIT_MIN = 0.55;
 /** Cadrage neutre : scène au centre d'un écran 16:9, sans voile. */
 export const CENTER_STAGE = Object.freeze({ x: 0, y: 0, veil: 0, edge: -1, aspect: 16 / 9 });
 /** Décalage maximal du centre de la scène (le point visé reste dans l'image). */
@@ -104,6 +117,15 @@ export function viewOffsetFor(x, y, aspect) {
 export function immersionRoom(aspect) {
   const a = Number.isFinite(aspect) ? aspect : CENTER_STAGE.aspect;
   return Math.max(0, Math.min(1, (a - ROOM_NONE) / (ROOM_FULL - ROOM_NONE)));
+}
+
+/**
+ * Réduction de l'image pour une zone étroite : 1 à partir de FIT_ASPECT, proportionnelle en dessous.
+ * @param {number} aspect largeur sur hauteur de la zone
+ */
+export function fitZoom(aspect) {
+  const a = Number.isFinite(aspect) ? aspect : CENTER_STAGE.aspect;
+  return Math.max(FIT_MIN, Math.min(1, a / FIT_ASPECT));
 }
 
 const _drift = new Vector3();
@@ -337,12 +359,14 @@ export class CameraRig {
 
   /**
    * Zoom de la caméra pour un niveau d'immersion, selon la place dans la zone de la scène (M10 : taille
-   * finale du logo).
+   * finale du logo), réduit dans une zone étroite (fitZoom, même en mouvement réduit : ce n'est pas un
+   * mouvement).
    * @param {number} [level] défaut : l'immersion courante
    */
   zoomFor(level = this.immersion) {
-    if (this.reducedMotion) return 1;
-    return 1 + IMMERSE_ZOOM * immersionRoom(this.stage.aspect) * clamp01(level);
+    const fit = fitZoom(this.stage.aspect);
+    if (this.reducedMotion) return fit;
+    return fit * (1 + IMMERSE_ZOOM * immersionRoom(this.stage.aspect) * clamp01(level));
   }
 
   /** @param {boolean} reduced */

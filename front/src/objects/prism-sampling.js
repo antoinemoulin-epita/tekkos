@@ -12,7 +12,7 @@
  * - halo : quelques grains flottent juste hors de la surface, autour des arêtes : bord irrégulier qui respire ;
  * - le long de chaque arête, la densité varie selon un bruit semé (amas et creux) : rien n'est régulier.
  * Chaque grain porte `edge` (1 sur une arête, décroît vers l'intérieur des faces), que le shader utilise pour
- * blanchir les arêtes et laisser les faces bleu-vert.
+ * éclairer davantage les arêtes que l'intérieur des faces.
  *
  * Forme : somme de Minkowski d'un prisme droit à section triangulaire équilatérale (cœur, rayon circonscrit
  * `radius`, hauteur `height`) et d'une sphère de rayon `round`. Chaque grain de la surface a une normale exacte

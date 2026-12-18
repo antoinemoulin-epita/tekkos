@@ -108,17 +108,20 @@ La métaphore n'est pas décorative : c'est exactement le pipeline RAG imposé (
 | génération | le prisme recompose la lumière, la réponse s'écrit, chaque citation reste reliée à son étoile |
 | « introuvable » | l'onde passe, aucun écho ne franchit l'anneau du seuil, la sonde vire au bleu froid |
 
-Disposition par défaut de la galaxie : **constellations par document** (une constellation par document, les étoiles dans l'ordre du texte). Elle ne dépend de personne et explique le découpage. La **carte sémantique** (positions calculées à partir des vecteurs) est un bonus du palier 4, possible seulement si B fournit les coordonnées (voir CONTRACTS R-B-09). Les textes de la page d'accueil ne prétendent jamais que les étoiles sont « placées par le sens » si la carte sémantique n'existe pas.
+Disposition par défaut de la galaxie : **un anneau partagé entre les documents** (un segment par document, ses étoiles dans l'ordre du texte, §4.6). Elle ne dépend de personne et explique le découpage. La **carte sémantique** (positions calculées à partir des vecteurs) est un bonus du palier 4, possible seulement si B fournit les coordonnées (voir CONTRACTS R-B-09). Les textes de la page d'accueil ne prétendent jamais que les étoiles sont « placées par le sens » si la carte sémantique n'existe pas.
 
 À éviter : la composition plate et frontale « faisceau blanc, triangle, arc-en-ciel sur fond noir », trop connue (pochette d'album). Notre prisme est un objet 3D vu en perspective, au milieu d'étoiles.
 
-**Facture du monde (refonte de décembre 2026).** Tout le monde 3D est fait de particules fines et nettes, sans verre ni modèle importé : la beauté vient de la densité et de la répartition, pas de la taille des points.
+**Facture du monde (refonte de décembre 2026, direction « Prisme de lumière chaude »).** Tout le monde 3D est fait de particules fines et nettes, sans verre ni modèle importé : la beauté vient de la densité, de la répartition et d'une seule lumière, pas de la taille des points. Un seul objet héros, simple et grand.
 
 - **Particules** : 1 à 2,5 px à l'écran (rapport de pixels compris), disque net au bord à peine adouci, faible éclat par grain, mélange additif, un seul appel de dessin par objet.
-- **Prisme de lumière** (remplace le prisme de verre) : 20 000 à 40 000 grains en haute (moins en basse, plus en ultra) tirés sur la surface d'un prisme triangulaire aux arêtes arrondies, avec des arêtes renforcées. Chaque grain a une normale : vu de profil il brille, vu de face il reste presque éteint, donc la silhouette et les arêtes sont dessinées par la lumière et les faces avant sont un voile presque transparent. Une teinte spectrale discrète borde la silhouette (rappel de la décomposition de la lumière). Un faisceau intérieur ténu monte doucement ; le prisme respire (bruit lent, quelques pixels). Au survol (hors interface), les grains proches du pointeur s'écartent puis reviennent avec un ressort ; rien en mouvement réduit ni en basse. États : réflexion (scintillement, léger tourbillon), réponse (lumière chaude qui monte de l'intérieur), alerte (teinte rouge, frémissement, 3 battements par seconde au plus). Panne : les grains partent par éclats (cellules de Voronoï) puis reviennent exactement en place.
-- **Galaxie** (même facture que le prisme) : chaque document est une petite nébuleuse dont la forme est semée par son id et reste lisible sous tous les angles (coquille, ellipsoïde à trois axes, tore épais, forme lobée, deux lobes ; jamais de disque plat qui devient une ligne vu par la tranche) ; sa taille croît avec √n. Des milliers de grains très fins (1 à 1,5 px) tirés sur sa surface la dessinent par la densité : vus de profil ils brillent et sont blancs, vus de face ils s'éteignent et virent au bleu-vert, donc la silhouette est nette et l'intérieur presque vide ; respiration lente (quelques pixels). Ses étoiles réelles (une par passage) sont des points nets de 2 à 3 px, un peu plus brillants que les grains, légèrement teintés par le type. Le décor reste dans la palette du prisme (blanc, bleu-vert) : des filaments de poussière relient chaque nébuleuse à sa voisine, et un grand orbe de grains très faibles (silhouette seule) englobe la galaxie et le prisme pour cadrer la scène. Règle : seules les étoiles colorées sont des données ; leur nombre est exactement celui des passages affichés ; nébuleuses, filaments et orbe ne sont jamais comptés. Fondu atmosphérique : le décor plus loin que le prisme faiblit et refroidit.
+- **Lumière** (`world/light.js`, `shaders/chunks/warm-light.glsl`) : une seule lumière directionnelle, fixée dans le repère de la caméra (du haut à gauche et un peu de face), donc la même composition sur toutes les pages ; chaque grain a une normale (direction depuis le centre de l'orbe, ou normale de la surface du prisme) : diffus légèrement enveloppé, rehaut sur le bord éclairé, reflet large et discret ; le côté ombre tombe presque au noir. La couleur suit une rampe chaude unique : crème `#FFF3DD` (bord éclairé), or, ambre, orange profond, braise.
+- **Orbe héros** (`Galaxy`) : coquille fine de 52 000 grains en haute (20 000 en basse, 78 000 en ultra), centrée dans la zone de la scène, qui occupe environ la moitié de la hauteur de la zone. Face arrière presque éteinte (l'orbe paraît plein), face avant légère, silhouette éclairée dense et nette. Halo de 4 000 grains clairsemés autour, très faibles, qui respirent lentement. Rotation lente de l'ensemble autour de l'axe de l'anneau (immobile en mouvement réduit). Au survol (hors interface et hors carte), les grains de décor proches du pointeur s'écartent puis reviennent avec un ressort ; rien en mouvement réduit ni en basse.
+- **Anneau des documents** : une bande de lumière inclinée (rayon un peu supérieur à celui de l'orbe, épaisseur faible) traverse l'orbe en diagonale ; chaque document en occupe un segment (§4.6). Ses étoiles réelles (une par passage) sont des points nets de 2 px, un peu plus brillants que le décor, avec une légère teinte de type (pdf ambre, docx violet, txt turquoise ; plus discrète dans une très grande galaxie). 5 500 grains de décor chauds donnent à la bande la matière d'un courant ; ils glissent lentement le long de l'anneau. Ce qui passe derrière l'orbe (moitié arrière de l'anneau, halo) est voilé par lui. Règle : seules les étoiles teintées sont des données ; leur nombre est exactement celui des passages affichés ; orbe, bande et halo ne sont jamais comptés.
+- **Prisme de lumière** : au centre de l'orbe, plus petit (échelle 0,68) et plus lumineux ; 26 000 grains en haute (10 000 en basse, 38 000 en ultra) tirés sur la surface d'un prisme triangulaire aux arêtes arrondies, avec des arêtes renforcées. Même lumière et même rampe que l'orbe (crème et or côté éclairé, ambre et orange côté ombre), avec une part de lumière propre dans l'ombre ; la forme reste dessinée par la densité (silhouette et arêtes vues de profil). Quelques grains épars de la silhouette prennent une teinte de feu (rappel de la décomposition de la lumière). Un faisceau intérieur ténu monte doucement ; le prisme respire (bruit lent, quelques pixels). Pointeur : comme l'orbe. États : réflexion (scintillement, léger tourbillon), réponse (lumière crème doré qui monte de l'intérieur), alerte (teinte rouge, frémissement, 3 battements par seconde au plus). Panne : les grains partent par éclats (cellules de Voronoï) puis reviennent exactement en place.
+- **Couleurs réservées** : plus aucun bleu-vert dans le décor. Le bleu froid `--c-cold` ne sert qu'à l'état « introuvable » (M7 : sonde, échos) et le rouge `--c-alert` qu'à la panne (M9). Pendant une question (M5), les étoiles au-delà du seuil deviennent un gris ardoise terne ; les K étoiles allumées ressortent en blanc chaud.
 - **Entrée** : à la première apparition du monde, les particules convergent vers leur place en 1,4 s (immédiat en mouvement réduit).
-- **Post-traitement sobre** : bloom léger et seuillé, aucun grain, aucune vignette, aucune aberration au repos (le brouillage est réservé à la panne M9), tone mapping linéaire ; fond `#05060A`.
+- **Post-traitement sobre** : bloom chaud léger et seuillé (seuls les grains les plus lumineux : bord éclairé de l'orbe, arêtes du prisme, top-K), aucun grain, aucune vignette, aucune aberration au repos (le brouillage est réservé à la panne M9), tone mapping linéaire ; fond `#05060A`.
 
 ### 3.2 Palette
 
@@ -141,6 +144,17 @@ Thème sombre unique, contrastes vérifiés (texte ≥ 4,5:1).
 | `--c-focus` | `#FFE08A` | anneau de focus clavier |
 
 Les couleurs de type ne portent jamais seules l'information : chaque type a aussi une étiquette et une icône.
+
+Palette du monde 3D (rampe chaude unique, `front/src/world/light.js`) : le décor (orbe, bande, halo) et le prisme ne prennent que ces teintes, selon la lumière qu'ils reçoivent. Les étoiles gardent une légère teinte de type (pdf d'un ambre plus saturé `#FF9418`, docx et txt de la palette ci-dessus).
+
+| Rôle | Valeur |
+|---|---|
+| pleine lumière, bord éclairé | `#FFF3DD` (crème, `--c-answer`) |
+| lumière | `#FFC56E` (or) |
+| demi-teinte | `#FF8A2A` (ambre) |
+| terminateur, ombre éclairée | `#C2410C` (orange profond) |
+| ombre | `#2A0B03` (braise, presque noir) |
+| étoile au-delà du seuil (M5) | `#7D8699` (gris ardoise terne) |
 
 ### 3.3 Typographie
 
@@ -229,7 +243,7 @@ tekkos/
 │   │   ├── ui/                 chat.js, citations.js, upload.js, dial.js (cadran), toasts.js,
 │   │   │                       forms.js, sound-toggle.js, quality-toggle.js
 │   │   ├── world/              World.js, loop.js, quality.js, assets.js, camera-rig.js,
-│   │   │                       postfx.js, rng.js, layout.js (constellations)
+│   │   │                       postfx.js, rng.js, layout.js (anneau), light.js
 │   │   ├── objects/            Prism, Galaxy, Probe, Shockwave, Threads, Capsule, PaperSheet,
 │   │   │                       PdfPage, ThresholdRing, LogoStars, Labels
 │   │   ├── shaders/            *.vert.glsl, *.frag.glsl, chunks/*.glsl
@@ -310,8 +324,8 @@ Prisme et galaxie sont entièrement procéduraux (particules, `front/src/objects
 
 ### 4.6 Données qui alimentent le monde
 
-- **Étoiles** : `bridge/data.js` appelle `GET /galaxy_data.php` et émet `tekkos:galaxy`. Le point d'entrée A s'appuie sur `list_chunk_refs()` de B (CONTRACTS R-B-01) ; si la fonction n'existe pas encore, il renvoie la liste des documents sans étoiles et la galaxie affiche des constellations vides annoncées comme telles.
-- **Disposition « constellations »** (`world/layout.js`, déterministe) : les centres des documents sont répartis dans un disque épais incliné autour du prisme (peu profond devant, profond derrière) ; une nébuleuse qui toucherait une nébuleuse de rang précédent glisse le long de l'orbite, en hauteur ou vers l'extérieur jusqu'à laisser un vide (aucune forme dans une autre ; un nouveau document ne déplace jamais les autres) ; chaque document a une forme semée par son id (coquille, ellipsoïde, tore, forme lobée ou deux lobes), une orientation propre et un rayon `0,16 + 0,062 √n` (au plus 1,25), et ses étoiles suivent l'ordre de `position` sur cette surface (d'un pôle à l'autre, ou le tour de l'anneau du tore) ; petit décalage semé par `chunk_id`. Une nébuleuse de grains neutres tirés uniformément en aire sur la surface (décor, jamais comptée) dessine la forme ; des filaments de poussière relient chaque document au plus proche des documents qui le précèdent ; un orbe de rayon `0,9 + 3,2 + 0,56 √(nombre de documents)` englobe la scène. Sur grand écran, un voile atténue le décor sous la zone de lecture, jamais les étoiles allumées. Mêmes positions à chaque visite.
+- **Étoiles** : `bridge/data.js` appelle `GET /galaxy_data.php` et émet `tekkos:galaxy`. Le point d'entrée A s'appuie sur `list_chunk_refs()` de B (CONTRACTS R-B-01) ; si la fonction n'existe pas encore, il renvoie la liste des documents sans étoiles et l'anneau garde des segments vides (annoncés comme tels).
+- **Disposition « anneau »** (`world/layout.js`, déterministe) : un orbe héros de rayon 2,9 centré sur le prisme, traversé par un anneau incliné de rayon 3,42 (inclinaison fixe : vu de l'accueil, une bande fine qui monte vers la droite et passe devant l'orbe). Les documents, triés par id, se partagent l'anneau : chacun occupe un segment de longueur proportionnelle à (n + 1), n étant son nombre réel de passages, avec un petit espace égal entre deux documents (au plus 30 % du tour en tout). Ses étoiles suivent l'ordre de `position` le long du segment, avec un léger étalement semé par `chunk_id` (en travers de la bande, en hauteur, un peu le long) ; la bande s'élargit un peu au-delà de 1 500 passages (√(total / 1 500), au plus 1,6). Le centre d'un document est le milieu de son segment (noms de la carte, mise en avant, `getDocumentCenter`). Un nouveau document (id plus grand) prend le dernier segment ; les autres se resserrent : leurs étoiles glissent le long de l'anneau en 1,2 s (immédiat en mouvement réduit), jamais par un saut. Orbe, bande de décor et halo sont tirés une fois par niveau avec des graines fixes (décor, jamais comptés). Sur grand écran, un voile atténue le décor sous la zone de lecture, jamais les étoiles allumées. Mêmes positions à chaque visite pour les mêmes données.
 - **Question** : `bridge/sse.js` transforme le flux SSE en événements (`tekkos:retrieval`, `tekkos:token`, `tekkos:answer-done`, `tekkos:notfound`, `tekkos:incident`, `tekkos:error`).
 - **Distances pour toute la galaxie** : l'événement `retrieval` peut contenir `field`, la liste `[chunk_id, distance]` des 500 passages les plus proches (CONTRACTS C-01). Les étoiles absentes de `field` sont traitées comme lointaines. Sans `field`, seules les K étoiles du top sont colorées.
 
@@ -337,7 +351,7 @@ Prisme et galaxie sont entièrement procéduraux (particules, `front/src/objects
 | Étoiles | ≤ 20 000 en un seul appel de dessin (au-delà : échantillonnage annoncé) |
 | Résolution | DPR ≤ 2 (ultra), 1,5 (haute), 1 (basse) |
 | Transmission (verre) | aucune : le prisme est fait de particules |
-| Particules | haute : prisme 38 000 grains ; galaxie ≈ 1 500 étoiles + nébuleuses (≤ 96 000, environ 71 000 avec les 20 documents d'exemple) + filaments (≤ 9 000) + orbe 26 000, environ 103 000 points en un seul appel de dessin ; basse : environ 40 % (galaxie ≈ 41 000) ; ultra : environ une fois et demie (galaxie ≈ 143 000). Grains de 1 à 1,5 px : le coût est dans les sommets, pas dans le remplissage |
+| Particules | haute : orbe 52 000 grains + bande 5 500 + halo 4 000 + étoiles (≈ 1 500 avec les exemples, 20 000 au plus) en un seul appel de dessin, prisme 26 000 en un autre ; environ 89 000 points avec les 20 documents d'exemple ; basse : environ 40 % (orbe 20 000, prisme 10 000) ; ultra : environ une fois et demie (orbe 78 000, prisme 38 000). Grains de 1 à 1,5 px : le coût est dans les sommets, pas dans le remplissage |
 | Mémoire GPU des textures | ≤ 64 Mo |
 | JS de l'interface (gzip) | ≤ 120 Ko avant le monde |
 | JS du monde (gzip) | ≤ 600 Ko, PDF.js chargé à la demande |
@@ -483,7 +497,7 @@ Replis communs : en **repli**, l'interface HTML seule fait le travail (listes, b
 - **Règle** : la réponse n'est jamais retenue plus de 800 ms pour attendre l'animation.
 - **Données** : `retrieval`, `token`, `answer-done` (CONTRACTS §5).
 - **Repli** : liste HTML des sources avec barres de distance et cadran SVG (utiles à tous, donc toujours présents). Basse : pas d'étiquettes 3D, fils simplifiés. Mouvement réduit : pas de mouvement de caméra.
-- **Acceptation** : distances affichées = valeurs du serveur (2 décimales, virgule) ; les K étoiles allumées sont exactement les sources listées en HTML ; zone `aria-live="polite"` mise à jour par phrase (pas par morceau) ; nouvelle question pendant une réponse : l'ancienne est annulée proprement (AbortController, timeline tuée) ; une question multi-documents allume des étoiles dans plusieurs constellations.
+- **Acceptation** : distances affichées = valeurs du serveur (2 décimales, virgule) ; les K étoiles allumées sont exactement les sources listées en HTML ; zone `aria-live="polite"` mise à jour par phrase (pas par morceau) ; nouvelle question pendant une réponse : l'ancienne est annulée proprement (AbortController, timeline tuée) ; une question multi-documents allume des étoiles dans plusieurs segments de l'anneau.
 
 ### M6 : Source en 3D (palier 2)
 
@@ -515,7 +529,7 @@ Replis communs : en **repli**, l'interface HTML seule fait le travail (listes, b
 
 ### M10 : Carte et finale (palier 4)
 
-- **Page** `galaxy.php` : orbite libre (OrbitControls, amortissement, limites de zoom) sur toute la galaxie de l'utilisateur ; noms des documents près des constellations ; filtres par type ; recherche par titre ; clic sur une étoile : M6. Panneau HTML : liste des documents (nombre de passages), clic : centrer la constellation.
+- **Page** `galaxy.php` : orbite libre (OrbitControls, amortissement, limites de zoom) sur toute la galaxie de l'utilisateur ; noms des documents près de leur segment de l'anneau ; filtres par type ; recherche par titre ; clic sur une étoile : M6. Panneau HTML : liste des documents (nombre de passages), clic : centrer le segment du document.
 - **Finale** : bouton « Finale » : les étoiles migrent vers des points tirés sur la surface du logo 3D (MeshSurfaceSampler, 8 000 au plus), tiennent 2 s, puis reviennent.
 - **Option carte sémantique** : bascule « Constellations / Carte du sens » si B fournit les coordonnées (R-B-09).
 - **Repli** : la liste seule.

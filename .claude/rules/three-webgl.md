@@ -15,6 +15,7 @@ Vérifier toute API de three, postprocessing, troika-three-text ou pdfjs-dist av
 - Gestion des couleurs : sortie sRGB ; les couleurs de la palette sont des valeurs sRGB passées à `Color` (three gère la conversion). Le tone mapping se règle selon la documentation de postprocessing (en général dans le composer, pas sur le renderer) : vérifier.
 - DPR plafonné par niveau : 2 (ultra), 1,5 (haute), 1 (basse).
 - Pas de matériau en transmission (verre) : le prisme est un prisme de lumière en particules fines (décision du 17/12/2026, le verre rendait comme un bloc opaque). Tout le monde suit la même facture : particules de 1 à 2,5 px, nettes, mélange additif, silhouette née de la densité.
+- Une seule lumière directionnelle (`world/light.js`, fixée dans le repère de la caméra) et une seule rampe chaude (`shaders/chunks/warm-light.glsl`) pour tout le décor et le prisme. Pas de bleu-vert dans le décor : le bleu froid est réservé à « introuvable » (M7), le rouge à la panne (M9).
 - Pause quand l'onglet est caché (`visibilitychange`) ; gestion de `webglcontextlost` et `webglcontextrestored`.
 - Compiler les shaders avant la première séquence (`renderer.compile(scene, camera)`), pour éviter une saccade au premier effet.
 
@@ -26,10 +27,10 @@ Vérifier toute API de three, postprocessing, troika-three-text ou pdfjs-dist av
 - Pas d'écoute du DOM dans un objet : les événements arrivent par le bus, via `World`.
 
 ## Galaxie
-- Un seul `Points` (ou un `InstancedMesh` de quads) pour toutes les étoiles : **un appel de dessin**.
+- Un seul `Points` (ou un `InstancedMesh` de quads) pour toutes les étoiles et le décor (orbe, bande de l'anneau, halo) : **un appel de dessin**.
 - Attributs : `position`, `aType` (0 pdf, 1 docx, 2 txt), `aSeed`, `aDist` (distance à la question, 1 par défaut), `aHit` (rang dans le top-K, 0 sinon).
 - Mélange additif, `depthWrite: false`. Mise à jour partielle des attributs (`addUpdateRange` ou équivalent selon la version).
-- Disposition déterministe (`world/layout.js`) : mêmes positions à chaque visite.
+- Disposition déterministe en anneau (`world/layout.js`) : mêmes positions à chaque visite pour les mêmes données ; quand les segments changent (dépôt, suppression), les étoiles glissent le long de l'anneau, jamais par un saut.
 
 ## Shaders
 - Fichiers `.vert.glsl` et `.frag.glsl` importés avec vite-plugin-glsl ; morceaux communs dans `shaders/chunks/` (`#include`).

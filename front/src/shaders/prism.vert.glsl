@@ -4,9 +4,12 @@
 // - La forme naît de la densité : les grains se concentrent dans un tube autour des arêtes et leur densité
 //   décroît vers l'intérieur des faces. La lumière par grain reste faible (aucun trait saturé) et varie d'un
 //   grain à l'autre : de près on voit le grain, de loin les arêtes se lisent par accumulation.
-// - Couleur : blanc aux arêtes et à la silhouette (grains vus de profil), bleu-vert vers l'intérieur des faces
-//   (aEdge : 1 sur une arête, décroît vers l'intérieur). Les grains de la face arrière sont un peu plus
-//   sombres (profondeur). Frange spectrale : quelques grains épars de la silhouette seulement.
+// - Éclairage (world/light.js, chunks/warm-light.glsl) : la lumière directionnelle commune ; la forme reste
+//   dessinée par la densité (arêtes et silhouette vues de profil plus lumineuses), et la lumière décide de la
+//   couleur et de l'éclat : côté éclairé crème et or, côté ombre ambre puis orange profond. Le prisme reste
+//   lumineux même dans l'ombre (sa lumière propre). Les grains de la face arrière sont plus sombres
+//   (profondeur). Étincelles : quelques grains épars de la silhouette prennent une teinte de feu (rouge
+//   orangé à or), rappel de la décomposition de la lumière dans la palette chaude.
 // - Respiration par un bruit lent (quelques pixels), plus ample pour le halo hors de la surface ; faisceau qui
 //   monte, tourbillon de « thinking », bandes chaudes qui montent pour « answer », teinte rouge et
 //   frémissement pour « alert ».
@@ -19,6 +22,7 @@
 // - Entrée : à uReveal = 0 les grains sont dispersés autour du prisme et éteints ; ils convergent jusqu'à 1.
 #include "./chunks/noise.glsl"
 #include "./chunks/particle.glsl"
+#include "./chunks/warm-light.glsl"
 
 #define MAX_SHARDS 24
 
@@ -50,8 +54,7 @@ uniform vec3 uShardDrift[MAX_SHARDS];
 uniform vec3 uPointer;          // pointeur projeté dans le plan du prisme (monde)
 uniform float uPointerStrength; // force (ressort : peut passer un peu sous 0 au retour)
 uniform float uPointerRadius;
-uniform vec3 uFaceColor;      // bleu-vert de l'intérieur des faces
-uniform vec3 uRimColor;       // blanc des arêtes et de la silhouette
+uniform float uSelfLight;     // lumière propre du prisme : part d'éclat gardée côté ombre
 uniform vec3 uBeamColor;
 uniform vec3 uWarmColor;
 uniform vec3 uAlertColor;
@@ -82,11 +85,6 @@ vec3 rotateAxis(vec3 v, vec3 axis, float angle) {
   float c = cos(angle);
   float s = sin(angle);
   return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
-}
-
-// Arc-en-ciel doux (cosinus décalés), sans branche.
-vec3 spectrum(float h) {
-  return clamp(0.5 + 0.5 * cos(6.2831853 * (h + vec3(0.0, 0.33, 0.67))), 0.0, 1.0);
 }
 
 void main() {
@@ -157,7 +155,7 @@ void main() {
 
   gl_Position = projectionMatrix * viewMatrix * world;
 
-  // Éclairage selon l'angle de vue (les grains sans normale, faisceau et suspension, n'en dépendent pas).
+  // Éclairage : forme dessinée par l'angle de vue (silhouette, arêtes), lumière directionnelle commune.
   vec3 nw = mat3(modelMatrix) * n;
   float nl = length(nw);
   float hasNormal = step(1e-4, nl);
@@ -165,23 +163,28 @@ void main() {
   vec3 view = normalize(cameraPosition - world.xyz);
   float facing = dot(nw, view);
   float graze = 1.0 - abs(facing);
+  float ndl = mix(0.35, dot(nw, uLightDir), hasNormal);
+  float diffuse = wrapDiffuse(ndl, 0.3);
+  float spec = pow(max(dot(nw, normalize(uLightDir + view)), 0.0), 16.0) * hasNormal;
   // Grain : la plupart des grains sont faibles, quelques-uns plus vifs (texture visible de près).
   float h = fract(aSeed * 91.73);
   float grain = 0.4 + 1.25 * h * h * h;
   // Silhouette : grains vus de profil (arêtes du contour, faces vues par la tranche).
   float rim = smoothstep(0.5, 1.0, graze);
   float edge = max(aEdge, isEdge);
-  float light = isShell * grain * (0.04 + 0.3 * edge * edge + 0.95 * rim * rim * (0.25 + 0.75 * edge));
+  float form = 0.075 + 0.3 * edge * edge + 0.95 * rim * rim * (0.25 + 0.75 * edge);
+  float lit = uSelfLight + (1.0 - uSelfLight) * diffuse;
+  float light = isShell * grain * form * lit * (1.0 + 0.8 * spec);
   // Face arrière (vue à travers le prisme) : plus sombre, la profondeur se lit.
   light *= mix(1.0, 0.5, step(facing, 0.0) * hasNormal * isShell);
-  // Blanc aux arêtes et à la silhouette, bleu-vert vers l'intérieur des faces.
-  float whiten = clamp(0.3 * edge * edge + 0.95 * rim * (0.3 + 0.7 * edge), 0.0, 1.0);
-  vec3 color = mix(uFaceColor, uRimColor, whiten);
+  // Couleur : rampe chaude selon la lumière ; arêtes et silhouette éclairées tirent vers le crème.
+  float shade = clamp(0.1 + 0.85 * diffuse + 0.2 * edge * diffuse + 0.25 * spec, 0.0, 1.0);
+  vec3 color = warmRamp(shade);
 
-  // Frange spectrale : quelques grains épars de la silhouette prennent une teinte (pas un liseré continu).
+  // Étincelles : quelques grains épars de la silhouette prennent une teinte de feu (pas un liseré continu).
   float tinted = step(0.88, fract(aSeed * 53.17)) * isEdge * smoothstep(0.72, 0.95, graze);
   float hue = fract(aSeed * 7.31 + dot(world.xyz, vec3(0.21, 0.33, 0.17)));
-  color = mix(color, spectrum(hue), uSpectral * tinted * 0.85);
+  color = mix(color, mix(vec3(1.0, 0.22, 0.06), vec3(1.0, 0.78, 0.3), hue), uSpectral * tinted * 0.8);
 
   // Faisceau et grains en suspension.
   color = mix(color, uBeamColor, isBeam + isMote);

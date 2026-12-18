@@ -1,51 +1,50 @@
 /**
- * Galaxie (THE_PLAN §3.1, §4.6) : une étoile par passage, une constellation par document, en particules fines
- * et nettes. Un seul `Points`, donc un seul appel de dessin.
+ * Galaxie (THE_PLAN §3.1, §4.6) : un seul héros, un grand orbe de particules fines que traverse une bande de
+ * lumière inclinée, l'anneau des documents. Un seul `Points`, donc un seul appel de dessin.
  *
- * - Les documents forment un disque épais et incliné autour du prisme (world/layout.js), sans qu'aucune
- *   nébuleuse n'entre dans une autre ; chacun a sa forme (coquille, ellipsoïde, tore épais, forme lobée, deux
- *   lobes : des surfaces lisibles sous tous les angles), son orientation et une taille qui suit √n.
- * - Même facture que le prisme : chaque nébuleuse est dessinée par la densité de milliers de grains très fins
- *   tirés sur sa surface ; vus de profil ils brillent, vus de face ils s'éteignent, donc la silhouette est
- *   blanche et nette, l'intérieur presque vide et bleu-vert (palette du prisme), avec une respiration lente.
- * - Étoiles réelles (une par passage) : points nets de 2 à 3 px, un peu plus brillants que les grains,
- *   légèrement teintés par le type (pdf ambre, docx violet, txt turquoise).
- * - Poussière : filaments doux qui relient chaque nébuleuse à sa voisine. Cadre : un grand orbe de grains très
- *   fins et très faibles (silhouette seule) englobe la galaxie et le prisme.
- * - Profondeur : fondu atmosphérique, le décor lointain est plus faible et plus froid ; le prisme reste le
- *   sujet.
- * - La galaxie se balance lentement autour de l'axe vertical (quelques degrés) : la composition reste la même
- *   d'une visite à l'autre, aucun document ne vient se placer devant le prisme.
- * Règle « tout ce qui est montré est vrai » : nébuleuses, poussière et orbe restent dans la palette neutre du
- * prisme (blanc, bleu-vert), jamais colorés par le type, jamais comptés ; le nombre d'étoiles colorées est
- * exactement le nombre de passages affichés.
+ * - Orbe : coquille fine de dizaines de milliers de grains (décor). Éclairage directionnel par grain (lumière
+ *   unique de world/light.js, venue du haut à gauche et un peu de face) : côté éclairé crème puis or, ambre
+ *   et orange vers le terminateur, côté ombre presque noir ; la face arrière est presque éteinte (l'orbe
+ *   paraît plein), la silhouette éclairée est nette et dense (rehaut de bord), la face avant reste légère.
+ * - Anneau (world/layout.js) : chaque document occupe un segment, ses étoiles (une par passage) le suivent
+ *   dans l'ordre du texte. Les étoiles sont un peu plus brillantes que le décor et gardent une légère teinte
+ *   de type (pdf ambre, docx violet, txt turquoise). Des grains de décor neutres et chauds donnent à la bande
+ *   la matière d'un courant ; ils glissent lentement le long de l'anneau.
+ * - Halo : quelques milliers de grains clairsemés autour de l'orbe, très faibles, qui respirent lentement.
+ * - Profondeur : ce qui passe derrière l'orbe (moitié arrière de l'anneau, halo) est voilé par lui.
+ * - Rotation lente de l'ensemble autour de l'axe de l'anneau (immobile en mouvement réduit). Pointeur : les
+ *   grains de décor proches s'écartent puis reviennent (ressort ; rien en mouvement réduit ni en basse).
+ * Règle « tout ce qui est montré est vrai » : orbe, bande et halo restent dans la rampe chaude neutre, jamais
+ * colorés par le type, jamais comptés ; le nombre d'étoiles teintées est exactement le nombre de passages.
  * - Entrée : reveal() fait converger les points vers leur place (World l'appelle à la création).
  *
  * Mélange additif, depthWrite faux ; le matériau reste rangé parmi les objets opaques (WebGLState applique le
  * mélange additif quand même hors NormalBlending).
  *
- * Ordre du tampon : [étoiles réelles | ancres des documents | nébuleuses | poussière | orbe]. L'indice d'une
- * étoile réelle est celui de layout.index (chunk_id vers indice). Les ancres (centres des documents) ne sont
- * pas dessinées : elles gardent la place des marques d'arrivée de M4.
+ * Ordre du tampon : [étoiles réelles | ancres des documents | bande | halo | orbe]. L'indice d'une étoile réelle
+ * est celui de layout.index (chunk_id vers indice). Les ancres (milieux des segments) ne sont pas dessinées :
+ * elles gardent la place des marques d'arrivée de M4.
  *
  * Palier 2 :
- * - M4 : addStars() ajoute les étoiles d'un document déposé sans recalculer les autres ; `birth` les
- *   fait apparaître (éclat bref à l'arrivée) au rythme des particules de la feuille ;
+ * - M4 : addStars() ajoute les étoiles d'un document déposé sur un nouveau segment (le dernier) ; les autres
+ *   segments se resserrent en glissant (transition de 1,2 s, `relayout`), jamais par un saut ; `birth` fait
+ *   apparaître les nouvelles étoiles (éclat bref à l'arrivée) au rythme des particules de la feuille ;
  * - M5 : setRetrieval() pose les distances réelles (`field`), le seuil et le top-K ; l'onde de choc
- *   (setShockOrigin, shockRadius, shockWidth, shockGlow) colore les étoiles en passant ; `ignite`
- *   allume le top-K rang par rang ; highlight() et pickHit() relient étoiles et citations.
- * Aucun de ces réglages n'ajoute d'appel de dessin : tout passe par les uniforms et deux attributs.
+ *   (setShockOrigin, shockRadius, shockWidth, shockGlow) colore les étoiles en passant et allume la bande sur
+ *   son front (elle se propage le long de l'anneau) ; `ignite` allume le top-K rang par rang, en blanc chaud ;
+ *   highlight() et pickHit() relient étoiles et citations.
+ * Aucun de ces réglages n'ajoute d'appel de dessin : tout passe par les uniforms et quelques attributs.
  *
  * Voile de lecture (`readingVeil`, `readingEdge`) : sur une page « side » en grand écran, le décor
  * s'atténue sous la colonne de l'interface (à gauche du bord de la zone de la scène).
  *
  * Palier 4 (M10) :
- * - finale : morphTo(targets) fait migrer les étoiles (puis le décor) vers les points du logo
- *   (LogoStars.getTargets), morphBack() les ramène exactement à leur place ; `morph` (0 à 1) est animable ;
- * - carte : setTypeFilter(types), focusDocument(id) (constellation mise en avant, renvoie son centre) et
- *   pickStar() (étoile visible sous un point de l'écran, pour le clic).
+ * - finale : morphTo(targets) fait migrer les étoiles (puis le décor : bande, halo, orbe) vers les points du
+ *   logo (LogoStars.getTargets), morphBack() les ramène exactement à leur place ; `morph` (0 à 1) est animable ;
+ * - carte : setTypeFilter(types), focusDocument(id) (segment mis en avant, renvoie son milieu) et pickStar()
+ *   (étoile visible sous un point de l'écran, pour le clic).
  * Un rechargement des données (setData) pendant l'arrivée de M4 garde cachées les étoiles pas encore
- * arrivées.
+ * arrivées ; un rechargement qui déplace des étoiles (document supprimé) les fait glisser.
  */
 import {
   AdditiveBlending,
@@ -56,70 +55,64 @@ import {
   Matrix4,
   Points,
   ShaderMaterial,
-  Vector2,
   Vector3,
 } from 'three';
 import vertexShader from '../shaders/galaxy.vert.glsl';
 import fragmentShader from '../shaders/galaxy.frag.glsl';
 import {
-  DUST_TYPE,
-  dustFilaments,
-  layoutConstellations,
-  layoutDocument,
-  nebulaPoints,
+  bandPoints,
+  DECOR_TYPE,
+  haloPoints,
+  layoutRing,
+  ORB,
   orbPoints,
-  orbRadius,
+  RING_NORMAL,
 } from '../world/layout.js';
+import { DIM_COLOR, lightToWorld, warmRampColors } from '../world/light.js';
 import { PALETTE } from '../world/palette.js';
 import { hash01, mulberry32 } from '../world/rng.js';
+import { PointerSpring } from './pointer-spring.js';
 import { easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
-/** Plafond des grains de poussière (filaments entre nébuleuses) par niveau, et grains par unité de longueur. */
-export const DUST_COUNT = Object.freeze({ ultra: 13000, haute: 9000, basse: 3500, repli: 0 });
-const DUST_PER_UNIT = Object.freeze({ ultra: 320, haute: 220, basse: 90, repli: 0 });
-/** Grains de l'orbe qui englobe la scène. */
-export const ORB_COUNT = Object.freeze({ ultra: 36000, haute: 26000, basse: 9000, repli: 0 });
-/**
- * Grains de nébuleuse d'un document de rayon R : (BASE + PER_RADIUS × R) × densité × échelle du niveau. Le
- * nombre suit le rayon (donc le contour) : la silhouette garde la même finesse quelle que soit la taille.
- */
-const NEBULA = Object.freeze({ base: 500, perRadius: 4600 });
-const NEBULA_SCALE = Object.freeze({ ultra: 1.4, haute: 1, basse: 0.4, repli: 0 });
-/** Plafond des grains de nébuleuse (toutes constellations) : au-delà, chaque nébuleuse est réduite d'autant. */
-export const NEBULA_CAP = Object.freeze({ ultra: 135000, haute: 96000, basse: 38000, repli: 0 });
+/** Grains de l'orbe héros par niveau. */
+export const ORB_COUNT = Object.freeze({ ultra: 78000, haute: 52000, basse: 20000, repli: 0 });
+/** Grains de décor de la bande (courant de particules) par niveau. */
+export const BAND_COUNT = Object.freeze({ ultra: 8000, haute: 5500, basse: 2200, repli: 0 });
+/** Grains du halo par niveau. */
+export const HALO_COUNT = Object.freeze({ ultra: 6000, haute: 4000, basse: 1600, repli: 0 });
 const STAR_CAP = Object.freeze({ ultra: 20000, haute: 20000, basse: 8000, repli: 0 });
 /**
- * Apparence par niveau : multiplicateur des diamètres, éclat des étoiles, éclat du décor (nébuleuses,
- * poussière, orbe). Plus de grains en ultra : chacun un peu moins lumineux. La basse rend sans post-traitement.
+ * Apparence par niveau : multiplicateur des diamètres, éclat des étoiles, éclat du décor (orbe, bande, halo).
+ * Plus de grains en ultra : chacun un peu moins lumineux. La basse rend sans post-traitement.
  */
 const LOOK = Object.freeze({
-  ultra: { size: 1, gain: 1.15, decor: 0.72 },
-  haute: { size: 1, gain: 1.15, decor: 1 },
-  basse: { size: 1.08, gain: 1.3, decor: 1.4 },
+  ultra: { size: 1, gain: 1.1, decor: 0.7 },
+  haute: { size: 1, gain: 1.1, decor: 1 },
+  basse: { size: 1.08, gain: 1.25, decor: 1.6 },
 });
 /** Diamètres de base (pixels CSS, à la profondeur de référence). */
-const SIZE_STAR = 2.2;
-const SIZE_NEBULA = 1.0;
-const SIZE_DUST = 0.95;
-const SIZE_ORB = 0.9;
-/** Profondeur où les diamètres valent leur valeur de base (station d'accueil : la galaxie à ~15 unités). */
+const SIZE_STAR = 2.1;
+const SIZE_BAND = 1.35;
+const SIZE_HALO = 1.0;
+const SIZE_ORB = 1.0;
+/** Profondeur où les diamètres valent leur valeur de base (stations : la scène à ~16 unités). */
 const REF_DEPTH = 16;
-/**
- * Fondu atmosphérique : profondeur comptée depuis le centre de la galaxie (le prisme), pleine lumière avant
- * `near`, décor lointain le plus faible et le plus froid après `far`.
- */
-const FADE = Object.freeze({ near: -1.5, far: 9 });
-/** Palette du décor : celle du prisme (bleu-vert des faces, blanc des arêtes) et un bleu-vert profond au loin. */
-const DECOR_FACE = '#16a09c';
-const DECOR_RIM = '#f1f7ff';
-const DECOR_DEEP = '#0d4f63';
 /** Codes de nature des points (attribut aKind du shader). */
-const KIND = Object.freeze({ star: 0, anchor: 1, nebula: 2, dust: 3, orb: 4 });
+const KIND = Object.freeze({ star: 0, anchor: 1, band: 2, halo: 3, orb: 4 });
 /** Durée de l'entrée (s). */
 const REVEAL_DURATION = 1.4;
-/** Balancement lent de toute la galaxie autour de l'axe vertical : amplitude (radians), pulsation (rad/s). */
-const SWAY = Object.freeze({ amplitude: 0.1, rate: 0.035 });
+/** Nombre d'étoiles jusqu'auquel chacune garde tout son éclat (au-delà : √(ref / n)). */
+const STAR_GAIN_REF = 2500;
+/** Glissement des étoiles quand les segments de l'anneau changent (s). */
+const RELAYOUT_DURATION = 1.2;
+/** Rotation lente de tout l'ensemble autour de l'axe de l'anneau (radians par seconde). */
+const SPIN_RATE = 0.012;
+/** Graines fixes du décor : le même pour tout le monde, à chaque visite. */
 const ORB_SEED = 0x7e5c0;
+const BAND_SEED = 0xba4d;
+const HALO_SEED = 0x4a10;
+/** Pointeur : rayon d'influence sur le décor (unités du monde). */
+const POINTER_RADIUS = 0.75;
 /** Rayon d'onde « au repos » : au-delà de toute étoile, la coloration par distance s'applique partout. */
 const SHOCK_IDLE = 1e4;
 /** Seuil par défaut (RAG_MAX_DISTANCE de CONTRACTS C-01) tant qu'aucune question n'a été posée. */
@@ -134,11 +127,14 @@ const PICK_STAR_RADIUS = 14;
 export const STAR_TYPES = Object.freeze(['pdf', 'docx', 'txt']);
 /** Indice « aucun document » pour uFocusDoc. */
 const NO_DOC = -10;
+/** Teinte pdf des étoiles (les teintes docx et txt sont celles de la palette). */
+const STAR_TINT = Object.freeze({ pdf: '#ff9418' });
 
 const _v = new Vector3();
 const _right = new Vector3();
 const _origin = new Vector3();
 const _inverse = new Matrix4();
+const _axis = new Vector3().fromArray(RING_NORMAL);
 
 /**
  * @typedef {import('../world/layout.js').GalaxyLayout} GalaxyLayout
@@ -155,7 +151,7 @@ export class Galaxy {
     this.reducedMotion = Boolean(ctx.reducedMotion);
     this._brightness = 1;
     /** @type {GalaxyLayout} */
-    this.layout = layoutConstellations(null);
+    this.layout = layoutRing(null);
     this._data = null;
     /** @type {number[]} top-K courant, dans l'ordre des rangs (rang = indice + 1) */
     this._hits = [];
@@ -174,13 +170,18 @@ export class Galaxy {
     /** @type {number | null} */
     this._focusId = null;
     this._reveal = new Ramp(1);
+    /** Glissement des étoiles vers une nouvelle disposition (0 : ancienne place, 1 : nouvelle). */
+    this._relayout = new Ramp(1);
     this._phase = 0;
     this._lastT = 0;
-    /** Grains de décor (nébuleuses puis poussière) du tampon courant. */
+    /** Grains de décor (bande, halo, orbe) du tampon courant. */
     this._decorCount = 0;
     this.camera = ctx.camera ?? null;
     this._viewW = 1280;
     this._viewH = 720;
+    this._pointer = new PointerSpring();
+    /** @type {{level: string, band: any, halo: any, orb: any} | null} décor tiré pour le niveau courant */
+    this._decorCache = null;
 
     this.material = new ShaderMaterial({
       vertexShader,
@@ -195,15 +196,23 @@ export class Galaxy {
         uOpacity: { value: 1 },
         uBrightness: { value: 1 },
         uDecor: { value: 1 },
-        uFade: { value: new Vector2(FADE.near, FADE.far) },
         uReveal: { value: 1 },
+        uRelayout: { value: 1 },
+        uOrbRadius: { value: ORB.radius },
+        uRingAxis: { value: new Vector3().fromArray(RING_NORMAL) },
+        uLightDir: { value: lightToWorld(null, new Vector3()) },
+        uRamp: { value: warmRampColors() },
+        uPointer: { value: new Vector3(0, 0, -1e4) },
+        uPointerStrength: { value: 0 },
+        uPointerRadius: { value: POINTER_RADIUS },
         uField: { value: 0 },
         uThreshold: { value: DEFAULT_THRESHOLD },
         uShockOrigin: { value: new Vector3() },
         uShockRadius: { value: SHOCK_IDLE },
         uShockWidth: { value: 1.6 },
         uShockGlow: { value: 0 },
-        uHitBoost: { value: 1.2 },
+        uHitBoost: { value: 1.5 },
+        uStarGain: { value: 1 },
         uIgnite: { value: IGNITE_ALL },
         uHighlight: { value: 0 },
         uBirth: { value: 1.1 },
@@ -213,15 +222,9 @@ export class Galaxy {
         uFocusDoc: { value: NO_DOC },
         uVeil: { value: 0 },
         uVeilEdge: { value: -1 },
-        uColors: {
-          value: [new Color(PALETTE.pdf), new Color(PALETTE.docx), new Color(PALETTE.txt)],
-        },
-        uStarColor: { value: new Color(PALETTE.text) },
-        uDustColor: { value: new Color('#8a9bc4') },
-        uFaceColor: { value: new Color(DECOR_FACE) },
-        uRimColor: { value: new Color(DECOR_RIM) },
-        uDeepColor: { value: new Color(DECOR_DEEP) },
-        uFarColor: { value: new Color(PALETTE.cold) },
+        // Teintes de type des étoiles : pdf d'un ambre plus saturé que la rampe, pour rester lisible.
+        uColors: { value: [new Color(STAR_TINT.pdf), new Color(PALETTE.docx), new Color(PALETTE.txt)] },
+        uFarColor: { value: new Color(DIM_COLOR) },
         uNearColor: { value: new Color(PALETTE.answer) },
       },
       blending: AdditiveBlending,
@@ -393,7 +396,7 @@ export class Galaxy {
     return this.layout.sampled;
   }
 
-  /** Documents avec leur centre de constellation et leur nombre de passages. */
+  /** Documents avec le milieu de leur segment de l'anneau (`center`) et leur nombre de passages. */
   get documents() {
     return this.layout.documents;
   }
@@ -411,7 +414,8 @@ export class Galaxy {
     this._data = data ?? null;
     this._hits = [];
     this._hitRanks = new Map();
-    this._rebuild();
+    // Étoiles déjà là qui changent de place (document ajouté ou supprimé ailleurs) : elles glissent.
+    this._rebuild({ animate: true });
     if (pending && this._applyBirthMarks() > 0) {
       this.birth = birth;
     } else {
@@ -437,7 +441,7 @@ export class Galaxy {
   }
 
   /**
-   * Centre monde de la constellation d'un document.
+   * Centre monde d'un document : le milieu de son segment de l'anneau.
    * @param {number} documentId
    * @param {Vector3} [target]
    * @returns {Vector3 | null}
@@ -621,15 +625,18 @@ export class Galaxy {
   }
 
   /**
-   * Ajoute les étoiles d'un document déposé (M4), à leur place dans la disposition, sans recalculer les
-   * autres constellations. Les nouvelles étoiles sont cachées (`birth` = 0) jusqu'à ce que la séquence
-   * anime `birth` ; `{hidden: false}` les montre tout de suite (mouvement réduit).
-   * Si le document est déjà dans la galaxie (données rechargées entre-temps), renvoie ses positions.
+   * Ajoute les étoiles d'un document déposé (M4) sur un nouveau segment de l'anneau (le dernier : son id est
+   * le plus grand). Les autres segments se resserrent pour lui faire place : leurs étoiles glissent en
+   * RELAYOUT_DURATION (immédiat en mouvement réduit), sans saut. Les nouvelles étoiles sont cachées
+   * (`birth` = 0) jusqu'à ce que la séquence anime `birth` ; `{hidden: false}` les montre tout de suite
+   * (mouvement réduit). Si le document est déjà dans la galaxie (données rechargées entre-temps), renvoie
+   * ses positions.
    * @param {Array<{chunk_id: number, position: number, document_id?: number}>} stars `chunks` de la réponse 201
    * @param {{id: number, title?: string, type: string}} document `document` de la réponse 201
    * @param {{hidden?: boolean}} [options]
    * @returns {{count: number, chunkIds: number[], positions: Float32Array, space: import('three').Object3D}}
-   *   positions dans le repère de la galaxie (`space`), dans l'ordre de `chunkIds` (ordre du texte)
+   *   positions (définitives) dans le repère de la galaxie (`space`), dans l'ordre de `chunkIds` (ordre du
+   *   texte)
    */
   addStars(stars, document, { hidden = true } = {}) {
     const docId = document?.id;
@@ -650,13 +657,7 @@ export class Galaxy {
         ],
         stars: [...(data.stars ?? []), ...list],
       };
-      const cap = STAR_CAP[this.quality] ?? STAR_CAP.haute;
-      if (this.layout.count + list.length > cap || this.layout.sampled) {
-        // Au-delà du plafond, l'échantillonnage change : disposition complète.
-        this._rebuild();
-      } else {
-        this._append(document, list);
-      }
+      this._rebuild({ animate: true });
     }
 
     const chunkIds = [];
@@ -670,6 +671,32 @@ export class Galaxy {
     }
     this._markBirth(chunkIds, docId, hidden);
     return { count: chunkIds.length, chunkIds, positions: new Float32Array(positions), space: this.object3d };
+  }
+
+  /**
+   * Glissement en cours vers la disposition courante : 0 (étoiles à leur ancienne place) à 1 (en place).
+   * Animé par addStars() et setData() ; lecture seule pour les séquences.
+   */
+  get relayout() {
+    return this._relayout.value;
+  }
+
+  /**
+   * Position du pointeur (coordonnées normalisées de l'image, −1 à 1) : World l'appelle à chaque mouvement
+   * du pointeur sur la fenêtre ; `inside` est faux sur l'interface, hors de la fenêtre et sur la carte. Les
+   * grains de décor proches s'écartent puis reviennent ; jamais les étoiles (leur place est une donnée).
+   * Sans effet en mouvement réduit et en basse.
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @param {boolean} inside
+   */
+  setPointer(ndcX, ndcY, inside) {
+    this._pointer.set(ndcX, ndcY, inside);
+  }
+
+  /** Vrai si le pointeur agit sur le décor à ce niveau et dans ce mode. */
+  get interactive() {
+    return !this.reducedMotion && this.quality !== 'basse' && this.camera !== null;
   }
 
   /**
@@ -689,7 +716,8 @@ export class Galaxy {
 
   /**
    * Désigne les points du logo : chaque point du logo reçoit une étoile (puis, s'il en manque, un grain de
-   * décor : nébuleuse ou poussière), appariés de gauche à droite à l'écran pour un trajet sans croisement brutal. S'il y a plus
+   * décor : bande, puis halo et orbe), appariés de gauche à droite à l'écran pour un trajet sans croisement
+   * brutal. S'il y a plus
    * d'étoiles que de points, une étoile sur k est prise (les autres s'estompent pendant la finale) ; s'il y
    * en a moins, une partie régulière des points du logo est gardée. Ne change pas `morph`.
    * @param {Float32Array | number[] | null} targets positions du monde (x, y, z), LogoStars.getTargets() ;
@@ -766,10 +794,10 @@ export class Galaxy {
   }
 
   /**
-   * Met en avant la constellation d'un document (les autres s'atténuent) et renvoie son centre.
+   * Met en avant les étoiles d'un document (les autres s'atténuent) et renvoie le milieu de son segment.
    * @param {number | null} documentId null : plus de mise en avant
    * @param {{duration?: number}} [options]
-   * @returns {Vector3 | null} centre de la constellation (monde), null si le document est inconnu
+   * @returns {Vector3 | null} milieu du segment (monde), null si le document est inconnu
    */
   focusDocument(documentId, { duration = 0.5 } = {}) {
     const time = this.reducedMotion ? 0 : duration;
@@ -848,7 +876,18 @@ export class Galaxy {
     this._lastT = t;
     u.uPhase.value = this._phase;
     if (this._reveal.step(dt)) u.uReveal.value = this._reveal.value;
-    this.object3d.rotation.y = Math.sin(t * SWAY.rate) * SWAY.amplitude;
+    if (this._relayout.step(dt)) u.uRelayout.value = this._relayout.value;
+    // Rotation lente autour de l'axe de l'anneau (temps de mouvement : immobile en mouvement réduit).
+    this.object3d.quaternion.setFromAxisAngle(_axis, t * SPIN_RATE);
+    // Lumière : direction fixe dans le repère de la caméra, ramenée dans celui du monde.
+    lightToWorld(this.camera, u.uLightDir.value);
+    u.uPointerStrength.value = this._pointer.update(
+      dt,
+      this.camera,
+      this.object3d,
+      this.interactive,
+      u.uPointer.value,
+    );
     if (this._birth >= 1 && this._birthTail < 0.1) {
       this._birthTail = Math.min(0.1, this._birthTail + dt * 0.2);
       u.uBirth.value = 1 + this._birthTail;
@@ -878,6 +917,8 @@ export class Galaxy {
     if (reduced) {
       this._reveal.set(1);
       this.material.uniforms.uReveal.value = 1;
+      this._relayout.set(1);
+      this.material.uniforms.uRelayout.value = 1;
     }
   }
 
@@ -897,69 +938,73 @@ export class Galaxy {
     u.uBrightness.value = this._brightness * look.gain;
   }
 
-  _rebuild() {
-    this.layout = layoutConstellations(this._data, { maxStars: STAR_CAP[this.quality] ?? STAR_CAP.haute });
+  /**
+   * Éclat par étoile selon leur nombre : une grande galaxie (carte à 20 000 étoiles) reste un courant lumineux
+   * au lieu de saturer en perles blanches ; inchangé jusqu'à STAR_GAIN_REF étoiles.
+   */
+  _applyStarGain() {
+    const n = Math.max(1, this.layout.count);
+    this.material.uniforms.uStarGain.value = Math.max(0.3, Math.min(1, Math.sqrt(STAR_GAIN_REF / n)));
+  }
+
+  /**
+   * Recalcule la disposition et le tampon. `animate` : les étoiles déjà présentes qui changent de place
+   * glissent de l'ancienne à la nouvelle (RELAYOUT_DURATION ; immédiat en mouvement réduit).
+   * @param {{animate?: boolean}} [options]
+   */
+  _rebuild({ animate = false } = {}) {
+    const previous = this.layout;
+    this.layout = layoutRing(this._data, { maxStars: STAR_CAP[this.quality] ?? STAR_CAP.haute });
     this._swapGeometry();
+    this._applyStarGain();
+    const moved = animate && !this.reducedMotion ? this._writeFrom(previous) : 0;
+    if (moved > 0) {
+      this._relayout.set(0);
+      void this._relayout.start(1, RELAYOUT_DURATION, easeInOutCubic);
+    } else {
+      this._relayout.set(1);
+    }
+    this.material.uniforms.uRelayout.value = this._relayout.value;
+  }
+
+  /**
+   * Écrit aFrom : l'ancienne place des étoiles présentes dans les deux dispositions (les autres partent de
+   * leur nouvelle place). Une transition en cours repart de la place visée par la précédente.
+   * @param {GalaxyLayout} previous
+   * @returns {number} étoiles qui changent de place
+   */
+  _writeFrom(previous) {
+    const from = this.object3d.geometry.getAttribute('aFrom');
+    const p = this.layout.positions;
+    const q = previous.positions;
+    let moved = 0;
+    for (let i = 0; i < this.layout.count; i++) {
+      const j = previous.index.get(this.layout.chunkIds[i]);
+      if (j === undefined) continue;
+      const dx = q[j * 3] - p[i * 3];
+      const dy = q[j * 3 + 1] - p[i * 3 + 1];
+      const dz = q[j * 3 + 2] - p[i * 3 + 2];
+      if (dx * dx + dy * dy + dz * dz < 1e-10) continue;
+      from.array[i * 3] = q[j * 3];
+      from.array[i * 3 + 1] = q[j * 3 + 1];
+      from.array[i * 3 + 2] = q[j * 3 + 2];
+      moved++;
+    }
+    if (moved > 0) from.needsUpdate = true;
+    return moved;
   }
 
   _swapGeometry() {
-    const old = this.object3d.geometry;
-    this.object3d.geometry = this._buildGeometry();
-    old.dispose();
+    const old = this.object3d?.geometry;
+    const geometry = this._buildGeometry();
+    if (this.object3d) this.object3d.geometry = geometry;
+    old?.dispose();
     // Le top-K, les arrivées de M4 et la finale survivent à une reconstruction (changement de niveau,
     // données rechargées).
     if (this._hits.length) this.setHits(this._hits);
     if (this._pendingBirth) this._applyBirthMarks();
     if (this._morphTargets) this._morphAssigned = this._assignMorph();
     if (this._focusId !== null) this._applyFocusRange();
-  }
-
-  /**
-   * Ajoute un document à la disposition courante (positions des autres inchangées).
-   * @param {{id: number, title?: string, type: string}} document
-   * @param {Array<{chunk_id: number, document_id: number, position: number}>} list
-   */
-  _append(document, list) {
-    const layout = this.layout;
-    const rank = layout.documents.filter((d) => d.id < document.id).length;
-    const doc = layoutDocument(document, rank, list, layout.documents);
-    const n = doc.chunkIds.length;
-    const count = layout.count + n;
-    const positions = new Float32Array(count * 3);
-    positions.set(layout.positions, 0);
-    positions.set(doc.positions, layout.count * 3);
-    const types = new Float32Array(count);
-    types.set(layout.types, 0);
-    types.fill(doc.typeCode, layout.count);
-    const seeds = new Float32Array(count);
-    seeds.set(layout.seeds, 0);
-    seeds.set(doc.seeds, layout.count);
-    const index = new Map(layout.index);
-    doc.chunkIds.forEach((id, k) => index.set(id, layout.count + k));
-    const documents = [
-      ...layout.documents,
-      {
-        id: document.id,
-        title: String(document.title ?? ''),
-        type: document.type,
-        typeCode: doc.typeCode,
-        center: doc.center,
-        stars: n,
-        shape: doc.shape,
-      },
-    ];
-    this.layout = {
-      count,
-      total: layout.total + n,
-      sampled: layout.sampled,
-      positions,
-      types,
-      seeds,
-      chunkIds: [...layout.chunkIds, ...doc.chunkIds],
-      index,
-      documents,
-    };
-    this._swapGeometry();
   }
 
   /**
@@ -1035,7 +1080,7 @@ export class Galaxy {
     const targets = this._morphTargets;
     if (!targets) return 0;
 
-    // Points candidats : étoiles réelles, puis décor (nébuleuses et poussière) ; jamais les ancres.
+    // Points candidats : étoiles réelles, puis décor (bande, halo, orbe) ; jamais les ancres.
     const stars = this.layout.count;
     const decorCount = this._decorCount;
     const decorStart = stars + this.layout.documents.length;
@@ -1090,28 +1135,40 @@ export class Galaxy {
     return m;
   }
 
+  /**
+   * Grains de décor du niveau courant (orbe, bande, halo) : tirés une fois par niveau (graines fixes), puis
+   * gardés : un changement de données ne les retire pas.
+   * @returns {{band: {positions: Float32Array, seeds: Float32Array},
+   *   halo: {positions: Float32Array, seeds: Float32Array}, orb: {positions: Float32Array, seeds: Float32Array}}}
+   */
+  _decor() {
+    const level = this.quality;
+    if (this._decorCache?.level !== level) {
+      this._decorCache = {
+        level,
+        band: bandPoints(BAND_COUNT[level] ?? BAND_COUNT.haute, mulberry32(BAND_SEED)),
+        halo: haloPoints(HALO_COUNT[level] ?? HALO_COUNT.haute, mulberry32(HALO_SEED)),
+        orb: orbPoints(ORB_COUNT[level] ?? ORB_COUNT.haute, mulberry32(ORB_SEED)),
+      };
+    }
+    return this._decorCache;
+  }
+
   _buildGeometry() {
     const layout = this.layout;
-    const nebulae = this._nebulae();
-    const nebulaCount = nebulae.reduce((sum, n) => sum + n.seeds.length, 0);
-    // Poussière et orbe : graines fixes, le décor est le même pour tout le monde et à chaque visite.
-    const dust = dustFilaments(layout.documents, {
-      perUnit: DUST_PER_UNIT[this.quality] ?? DUST_PER_UNIT.haute,
-      cap: DUST_COUNT[this.quality] ?? DUST_COUNT.haute,
-    });
-    const dustCount = dust.seeds.length;
-    const orbCount = ORB_COUNT[this.quality] ?? ORB_COUNT.haute;
-    const orb = orbPoints(orbCount, orbRadius(layout.documents.length), mulberry32(ORB_SEED));
+    const { band, halo, orb } = this._decor();
     const stars = layout.count;
     const anchors = layout.documents.length;
-    const total = stars + anchors + nebulaCount + dustCount + orbCount;
-    this._decorCount = nebulaCount + dustCount + orbCount;
+    const bandCount = band.seeds.length;
+    const haloCount = halo.seeds.length;
+    const orbCount = orb.seeds.length;
+    const total = stars + anchors + bandCount + haloCount + orbCount;
+    this._decorCount = bandCount + haloCount + orbCount;
 
     const position = new Float32Array(total * 3);
-    const normal = new Float32Array(total * 3);
-    const aType = new Float32Array(total);
+    const aType = new Float32Array(total).fill(DECOR_TYPE);
     const aKind = new Float32Array(total);
-    const aDoc = new Float32Array(total);
+    const aDoc = new Float32Array(total).fill(-1);
     const aSeed = new Float32Array(total);
     const aSize = new Float32Array(total);
     const aDist = new Float32Array(total).fill(1);
@@ -1130,6 +1187,7 @@ export class Galaxy {
       aSize[i] = SIZE_STAR * (0.88 + 0.24 * fract(layout.seeds[i] * 3.7));
     }
 
+    // Ancres : milieu du segment de chaque document (jamais dessinées).
     layout.documents.forEach((doc, k) => {
       const i = stars + k;
       position.set(doc.center, i * 3);
@@ -1139,38 +1197,26 @@ export class Galaxy {
       aSeed[i] = (doc.id * 0.618034) % 1;
     });
 
+    // Décor : bande, halo, orbe (neutres, sans document).
     let w = stars + anchors;
-    nebulae.forEach((nebula, k) => {
-      const n = nebula.seeds.length;
-      position.set(nebula.positions, w * 3);
-      normal.set(nebula.normals, w * 3);
-      aSeed.set(nebula.seeds, w);
-      aType.fill(layout.documents[k].typeCode, w, w + n);
-      aKind.fill(KIND.nebula, w, w + n);
-      aDoc.fill(k, w, w + n);
-      for (let i = w; i < w + n; i++) aSize[i] = SIZE_NEBULA * (0.8 + 0.4 * aSeed[i]);
+    for (const [part, kind, size, spread] of [
+      [band, KIND.band, SIZE_BAND, 0.45],
+      [halo, KIND.halo, SIZE_HALO, 0.3],
+      [orb, KIND.orb, SIZE_ORB, 0.4],
+    ]) {
+      const n = part.seeds.length;
+      position.set(part.positions, w * 3);
+      aSeed.set(part.seeds, w);
+      aKind.fill(kind, w, w + n);
+      for (let i = w; i < w + n; i++) aSize[i] = size * (1 - spread / 2 + spread * hash01(i, 17));
       w += n;
-    });
+    }
 
-    position.set(dust.positions, w * 3);
-    aSeed.set(dust.seeds, w);
-    aType.fill(DUST_TYPE, w, w + dustCount);
-    aKind.fill(KIND.dust, w, w + dustCount);
-    aDoc.fill(-1, w, w + dustCount);
-    for (let i = w; i < w + dustCount; i++) aSize[i] = SIZE_DUST * (0.8 + 0.4 * aSeed[i]);
-    w += dustCount;
-
-    position.set(orb.positions, w * 3);
-    normal.set(orb.normals, w * 3);
-    aSeed.set(orb.seeds, w);
-    aType.fill(DUST_TYPE, w);
-    aKind.fill(KIND.orb, w);
-    aDoc.fill(-1, w);
-    for (let i = w; i < total; i++) aSize[i] = SIZE_ORB * (0.85 + 0.3 * aSeed[i]);
+    // Glissement (relayout) : chaque point part de sa place (aFrom ne change que pour les étoiles qui bougent).
+    const aFrom = position.slice();
 
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(position, 3));
-    geometry.setAttribute('aNormal', new BufferAttribute(normal, 3));
     geometry.setAttribute('aType', new BufferAttribute(aType, 1));
     geometry.setAttribute('aKind', new BufferAttribute(aKind, 1));
     geometry.setAttribute('aDoc', new BufferAttribute(aDoc, 1));
@@ -1179,6 +1225,7 @@ export class Galaxy {
     geometry.setAttribute('aDist', new BufferAttribute(aDist, 1).setUsage(DynamicDrawUsage));
     geometry.setAttribute('aHit', new BufferAttribute(aHit, 1).setUsage(DynamicDrawUsage));
     geometry.setAttribute('aBirth', new BufferAttribute(aBirth, 1).setUsage(DynamicDrawUsage));
+    geometry.setAttribute('aFrom', new BufferAttribute(aFrom, 3).setUsage(DynamicDrawUsage));
     geometry.setAttribute('aTarget', new BufferAttribute(aTarget, 3).setUsage(DynamicDrawUsage));
     geometry.setAttribute('aMorph', new BufferAttribute(aMorph, 1).setUsage(DynamicDrawUsage));
     return geometry;
@@ -1197,23 +1244,6 @@ export class Galaxy {
       out[i] = rank.get(docOf.get(chunkId)) ?? -1;
     });
     return out;
-  }
-
-  /**
-   * Nébuleuses des documents du niveau courant (grains neutres de décor), réduites ensemble au-delà du plafond.
-   * @returns {Array<{positions: Float32Array, normals: Float32Array, seeds: Float32Array}>}
-   */
-  _nebulae() {
-    const scale = NEBULA_SCALE[this.quality] ?? NEBULA_SCALE.haute;
-    const cap = NEBULA_CAP[this.quality] ?? NEBULA_CAP.haute;
-    const docs = this.layout.documents;
-    // Nombre de grains selon le rayon (contour) et la densité propre à chaque document (layout.js).
-    const wanted = docs.map(
-      (d) => (NEBULA.base + NEBULA.perRadius * d.shape.radius) * scale * (d.shape.density ?? 1),
-    );
-    const sum = wanted.reduce((a, b) => a + b, 0);
-    const ratio = sum > cap ? cap / sum : 1;
-    return docs.map((doc, k) => nebulaPoints(doc.center, doc.shape, doc.id, Math.round(wanted[k] * ratio)));
   }
 }
 

@@ -13,12 +13,14 @@
  *
  * Palier 4 : world.logoStars (points du logo de la finale, sans rendu), world.mapLabels (noms des
  * documents de la carte) ; enterMapMode() et exitMapMode() donnent la caméra à OrbitControls (page carte),
- * mapFlyTo() y centre une constellation. La panne (M9) n'a plus d'objet à part : les éclats sont les grains
+ * mapFlyTo() y centre un document (milieu de son segment de l'anneau). La panne (M9) n'a plus d'objet à part : les éclats sont les grains
  * du prisme ; prepare(['fracture']) est accepté et ne fait rien de plus.
  *
  * Direction artistique (THE_PLAN §3.1) : tout est fait de particules fines et nettes, sans verre ni carte
- * d'environnement. Le pointeur agit sur le prisme de lumière : le canvas ne reçoit pas les pointeurs (hors
- * carte), World écoute donc la fenêtre et ignore le pointeur quand il survole l'interface (world/pointer.js).
+ * d'environnement : un grand orbe chaud traversé par l'anneau des documents, le prisme au centre, une seule
+ * lumière directionnelle (world/light.js). Le pointeur agit sur le prisme et sur le décor de l'orbe : le
+ * canvas ne reçoit pas les pointeurs (hors carte), World écoute donc la fenêtre et ignore le pointeur quand
+ * il survole l'interface (world/pointer.js).
  * À la création, les particules convergent vers leur place (entrée de 1,4 s ; immédiate en mouvement réduit).
  *
  * Cadrage (world/stage.js) : à la navigation et au redimensionnement, World lit la mise en page (data-stage de
@@ -369,7 +371,7 @@ export class World {
   }
 
   /**
-   * Mode carte : centre l'orbite sur un point (centre d'une constellation, Galaxy.focusDocument) en gardant
+   * Mode carte : centre l'orbite sur un point (milieu du segment d'un document, Galaxy.focusDocument) en gardant
    * la direction de vue. Sans vol en mouvement réduit.
    * @param {import('three').Vector3} point coordonnées du monde
    * @param {{distance?: number, duration?: number}} [options]
@@ -709,10 +711,13 @@ export class World {
       const ndcX = ((event.clientX - v.left) / Math.max(1, v.width)) * 2 - 1;
       const ndcY = -((event.clientY - v.top) / Math.max(1, v.height)) * 2 + 1;
       this.prism.setPointer(ndcX, ndcY, !overInterface);
+      // L'orbe aussi, sauf sur la carte (le glisser y fait tourner la caméra).
+      this.galaxy.setPointer(ndcX, ndcY, !overInterface && !this._map);
     });
     const leave = () => {
       lastTarget = null;
       this.prism.setPointer(Number.NaN, Number.NaN, false);
+      this.galaxy.setPointer(Number.NaN, Number.NaN, false);
     };
     add(document.documentElement, 'pointerleave', leave);
     add(window, 'blur', leave);

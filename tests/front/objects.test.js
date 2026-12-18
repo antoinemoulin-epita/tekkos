@@ -1,7 +1,7 @@
 // Objets 3D testés par leur logique, sans WebGL : création, API publique, dispose() des ressources.
 import { describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera } from 'three';
-import { DUST_COUNT, Galaxy, NEBULA_CAP, ORB_COUNT } from '../../front/src/objects/Galaxy.js';
+import { BAND_COUNT, Galaxy, HALO_COUNT, ORB_COUNT } from '../../front/src/objects/Galaxy.js';
 import { PARTICLE_COUNT, Prism } from '../../front/src/objects/Prism.js';
 import {
   EDGE_FALLOFF,
@@ -20,26 +20,29 @@ describe('Galaxy', () => {
     galaxy.setData(demo);
     const geometry = galaxy.object3d.geometry;
     expect(galaxy.object3d.isPoints).toBe(true);
-    for (const name of ['position', 'aType', 'aKind', 'aDoc', 'aSeed', 'aSize', 'aNormal', 'aDist', 'aHit']) {
+    for (const name of ['position', 'aType', 'aKind', 'aDoc', 'aSeed', 'aSize', 'aDist', 'aHit', 'aFrom']) {
       expect(geometry.getAttribute(name)).toBeDefined();
     }
     expect(galaxy.count).toBe(demo.stars.length);
     expect(galaxy.documents).toHaveLength(20);
-    // étoiles + ancres de document + nébuleuses + filaments de poussière + orbe, toujours un seul Points
+    // étoiles + ancres de document + bande + halo + orbe, toujours un seul Points
     const kinds = Array.from(geometry.getAttribute('aKind').array);
     const count = (kind) => kinds.filter((k) => k === kind).length;
     expect(count(0)).toBe(demo.stars.length);
     expect(count(1)).toBe(20);
-    expect(count(2)).toBeGreaterThan(20000);
-    expect(count(2)).toBeLessThanOrEqual(NEBULA_CAP.haute);
-    expect(count(3)).toBeGreaterThan(1000);
-    expect(count(3)).toBeLessThanOrEqual(DUST_COUNT.haute);
+    expect(count(2)).toBe(BAND_COUNT.haute);
+    expect(count(3)).toBe(HALO_COUNT.haute);
     expect(count(4)).toBe(ORB_COUNT.haute);
+    // Orbe héros : 40 000 à 70 000 grains en haute, moins en basse, plus en ultra.
+    expect(ORB_COUNT.haute).toBeGreaterThanOrEqual(40000);
+    expect(ORB_COUNT.haute).toBeLessThanOrEqual(70000);
+    expect(ORB_COUNT.basse).toBeLessThan(ORB_COUNT.haute);
+    expect(ORB_COUNT.ultra).toBeGreaterThan(ORB_COUNT.haute);
     expect(geometry.getAttribute('position').count).toBe(kinds.length);
     expect(geometry.getAttribute('aDist').array[0]).toBe(1);
   });
 
-  it('ne colore que les étoiles réelles : nébuleuses et poussière sont du décor neutre', () => {
+  it('ne colore que les étoiles réelles : bande, halo et orbe sont du décor neutre', () => {
     const galaxy = new Galaxy({ quality: 'haute' });
     galaxy.setData(demo);
     const geometry = galaxy.object3d.geometry;
@@ -48,14 +51,14 @@ describe('Galaxy', () => {
     // Une étoile colorée par passage, jamais plus : les étoiles sont en tête du tampon, dans l'ordre du layout.
     for (let i = 0; i < galaxy.count; i++) expect(kind[i]).toBe(0);
     for (let i = galaxy.count; i < kind.length; i++) expect(kind[i]).not.toBe(0);
-    // Chaque étoile et chaque grain de nébuleuse connaît son document ; la poussière n'en a pas.
+    // Chaque étoile connaît son document ; le décor n'en a pas.
     const firstStar = demo.stars.find((s) => galaxy.layout.index.get(s.chunk_id) === 0);
     const rank = galaxy.documents.findIndex((d) => d.id === firstStar.document_id);
     expect(doc[0]).toBe(rank);
-    // Poussière et orbe : aucun document, ni teinte de type.
+    // Bande, halo et orbe : aucun document, ni teinte de type.
     const type = geometry.getAttribute('aType').array;
     for (let i = 0; i < kind.length; i++) {
-      if (kind[i] >= 3) {
+      if (kind[i] >= 2) {
         expect(doc[i]).toBe(-1);
         expect(type[i]).toBe(3);
       }

@@ -5,7 +5,8 @@
  *   1. RenderPass (scène) ;
  *   2. sonde (LambdaPass) qui relève renderer.info juste après la scène : appels de dessin hors post-traitement ;
  *   3. une seule EffectPass : aberration chromatique (nulle au repos), bloom léger et seuillé (seules les
- *      accumulations les plus vives, top-K, cœur du prisme, en reçoivent un halo), grain du brouillage
+ *      accumulations les plus vives, top-K, arêtes du prisme, bord éclairé de l'orbe, en reçoivent un halo
+ *      chaud, court), grain du brouillage
  *      (éteint au repos), tone mapping en fin de chaîne.
  *   Ni vignette, ni grain, ni aberration visibles au repos, ni SMAA (qui adoucirait les grains d'un pixel).
  *   Tone mapping linéaire (aucune courbe) : le fond reste exactement #05060A, les teintes des grains restent
@@ -47,12 +48,12 @@ const TONE_MAPPING = ToneMappingMode.LINEAR;
 
 /** Réglages par niveau. Les valeurs se règlent dans fx-lab (?debug). */
 const SETTINGS = Object.freeze({
-  ultra: { bloomLevels: 6, bloomIntensity: 0.24 },
-  haute: { bloomLevels: 5, bloomIntensity: 0.22 },
+  ultra: { bloomLevels: 6, bloomIntensity: 0.26 },
+  haute: { bloomLevels: 5, bloomIntensity: 0.24 },
 });
 
 /** Bloom seuillé : seules les luminances au-dessus de 0,9 (linéaire) diffusent, sur un rayon court. */
-const BLOOM = Object.freeze({ threshold: 0.9, smoothing: 0.2, radius: 0.5 });
+const BLOOM = Object.freeze({ threshold: 0.84, smoothing: 0.22, radius: 0.5 });
 
 export class PostFX {
   /**

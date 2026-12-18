@@ -1,25 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONSTELLATION_RADIUS,
-  constellationRadius,
-  constellationShape,
-  documentCenter,
-  dustFilaments,
-  FILAMENT,
-  filamentLinks,
-  layoutConstellations,
-  layoutDocument,
-  nebulaPoints,
+  bandPoints,
+  bandWiden,
+  HALO,
+  haloPoints,
+  layoutRing,
   ORB,
-  ORBIT,
-  ORBIT_NORMAL,
   orbPoints,
-  orbRadius,
-  SHAPES,
+  RING,
+  RING_NORMAL,
+  ringPoint,
+  ringSegments,
+  tiltPoint,
   typeCode,
+  WIDEN,
 } from '../../front/src/world/layout.js';
 import { mulberry32 } from '../../front/src/world/rng.js';
 import demo from '../../front/src/lab/fixtures/demo-galaxy.json';
+
+const TAU = Math.PI * 2;
 
 function galaxy(counts) {
   const documents = counts.map((_, i) => ({
@@ -35,9 +34,25 @@ function galaxy(counts) {
   return { documents, stars };
 }
 
-describe('disposition des constellations', () => {
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const EX = tiltPoint(1, 0, 0);
+const EZ = tiltPoint(0, 0, 1);
+
+/** Abscisse d'un point sur l'anneau (radians depuis RING.start, dans le sens du texte), entre 0 et 2π. */
+function abscissa(p) {
+  const theta = Math.atan2(dot(p, EZ), dot(p, EX));
+  return (((RING.start - theta) % TAU) + TAU) % TAU;
+}
+
+/** Position d'une étoile de la disposition. */
+function starAt(layout, chunkId) {
+  const i = layout.index.get(chunkId);
+  return Array.from(layout.positions.slice(i * 3, i * 3 + 3));
+}
+
+describe('disposition en anneau', () => {
   it('place une étoile par passage', () => {
-    const layout = layoutConstellations(demo);
+    const layout = layoutRing(demo);
     expect(layout.count).toBe(demo.stars.length);
     expect(layout.total).toBe(demo.stars.length);
     expect(layout.sampled).toBe(false);
@@ -47,255 +62,142 @@ describe('disposition des constellations', () => {
   });
 
   it('est déterministe : mêmes données, mêmes positions', () => {
-    const a = layoutConstellations(demo);
-    const b = layoutConstellations(structuredClone(demo));
+    const a = layoutRing(demo);
+    const b = layoutRing(structuredClone(demo));
     expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
     expect(Array.from(a.seeds)).toEqual(Array.from(b.seeds));
   });
 
-  it('ne dépend pas de l’ordre de réception des étoiles', () => {
-    const data = galaxy([5, 3]);
-    const shuffled = { ...data, stars: [...data.stars].reverse() };
-    const a = layoutConstellations(data);
-    const b = layoutConstellations(shuffled);
-    const posOf = (layout, chunkId) =>
-      Array.from(layout.positions.slice(layout.index.get(chunkId) * 3, layout.index.get(chunkId) * 3 + 3));
-    for (const star of data.stars) expect(posOf(b, star.chunk_id)).toEqual(posOf(a, star.chunk_id));
+  it('ne dépend pas de l’ordre de réception des étoiles ni des documents', () => {
+    const data = galaxy([5, 3, 8]);
+    const shuffled = { documents: [...data.documents].reverse(), stars: [...data.stars].reverse() };
+    const a = layoutRing(data);
+    const b = layoutRing(shuffled);
+    for (const star of data.stars) expect(starAt(b, star.chunk_id)).toEqual(starAt(a, star.chunk_id));
   });
 
-  it('ne déplace pas les constellations existantes quand un document est ajouté', () => {
-    const before = layoutConstellations(galaxy([4, 6]));
-    const after = layoutConstellations(galaxy([4, 6, 9]));
-    expect(after.documents[0].center).toEqual(before.documents[0].center);
-    expect(after.documents[1].center).toEqual(before.documents[1].center);
-    expect(Array.from(after.positions.slice(0, 30))).toEqual(Array.from(before.positions.slice(0, 30)));
-  });
-
-  it('pose les centres dans un disque épais autour du prisme, sans jamais le traverser', () => {
-    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    for (let rank = 0; rank < 80; rank++) {
-      for (const radius of [0, constellationRadius(6), CONSTELLATION_RADIUS.max]) {
-        const center = documentCenter(rank, radius);
-        // Hors du plan : au plus la demi-épaisseur du disque.
-        expect(Math.abs(dot(center, ORBIT_NORMAL))).toBeLessThanOrEqual(ORBIT.thickness + 1e-9);
-        // Le prisme (rayon hors tout 1, demi-hauteur 1,3) reste dégagé : la constellation ne le touche pas.
-        const axial = Math.hypot(center[0], center[2]) - 1;
-        const vertical = Math.abs(center[1]) - 1.3;
-        const gap = vertical > 0 ? Math.hypot(Math.max(0, axial), vertical) : axial;
-        expect(gap - radius).toBeGreaterThan(0.3);
-      }
+  it('découpe l’anneau en un segment par document, de longueur proportionnelle à n + 1', () => {
+    const counts = [4, 40, 0, 120];
+    const segments = ringSegments(counts);
+    expect(segments).toHaveLength(4);
+    // Tour complet : segments et espaces égaux couvrent exactement 2π.
+    const gap = segments[1].start - (segments[0].start + segments[0].span);
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThanOrEqual(RING.gap + 1e-12);
+    for (let k = 1; k < 4; k++) {
+      expect(segments[k].start - (segments[k - 1].start + segments[k - 1].span)).toBeCloseTo(gap, 12);
     }
-    // Le centre ne dépend que du rang et de la taille du document : mêmes valeurs à chaque appel.
-    expect(documentCenter(7, 0.8)).toEqual(documentCenter(7, 0.8));
+    const last = segments[3];
+    expect(last.start + last.span + gap / 2).toBeCloseTo(TAU, 10);
+    expect(segments[0].start).toBeCloseTo(gap / 2, 12);
+    // Longueurs proportionnelles à n + 1 (un document vide garde un petit segment).
+    expect(segments[1].span / segments[0].span).toBeCloseTo(41 / 5, 9);
+    expect(segments[3].span / segments[2].span).toBeCloseTo(121, 9);
+    // Beaucoup de documents : les espaces prennent au plus RING.gapShare du tour.
+    const many = ringSegments(new Array(200).fill(10));
+    const spans = many.reduce((sum, s) => sum + s.span, 0);
+    expect(TAU - spans).toBeLessThanOrEqual(TAU * RING.gapShare + 1e-9);
+    expect(ringSegments([])).toEqual([]);
   });
 
-  it('donne à chaque document sa forme, son orientation et une taille qui suit √n', () => {
-    const layout = layoutConstellations(demo);
-    const kinds = new Set(layout.documents.map((d) => d.shape.kind));
-    // Variété réelle sur les 20 documents d'exemple : au moins quatre formes.
-    expect(kinds.size).toBeGreaterThanOrEqual(4);
-    for (const kind of kinds) expect(SHAPES).toContain(kind);
-    // Orientations différentes : les axes ne sont pas tous parallèles.
-    const axes = layout.documents.map((d) => d.shape.axis);
-    const aligned = axes.filter(
-      (a) => Math.abs(a[0] * axes[0][0] + a[1] * axes[0][1] + a[2] * axes[0][2]) > 0.95,
-    );
-    expect(aligned.length).toBeLessThan(axes.length / 2);
-    // Taille : croissante avec le nombre de passages, du simple au triple sur les exemples.
-    const sorted = [...layout.documents].sort((a, b) => a.stars - b.stars);
-    for (let i = 1; i < sorted.length; i++) {
-      expect(sorted[i].shape.radius).toBeGreaterThanOrEqual(sorted[i - 1].shape.radius);
-    }
-    expect(sorted.at(-1).shape.radius / sorted[0].shape.radius).toBeGreaterThan(2.5);
-    // Densité de poussière propre à chaque document.
-    expect(new Set(layout.documents.map((d) => d.shape.density.toFixed(3))).size).toBeGreaterThan(10);
-    // Même forme à chaque visite.
-    expect(constellationShape([0, 0, 0], 103, 196)).toEqual(constellationShape([0, 0, 0], 103, 196));
+  it('pose chaque document sur son segment, centre au milieu, dans l’ordre des id', () => {
+    const layout = layoutRing(demo);
+    const segments = ringSegments(layout.documents.map((d) => d.stars));
+    const ids = layout.documents.map((d) => d.id);
+    expect(ids).toEqual([...ids].sort((a, b) => a - b));
+    layout.documents.forEach((doc, k) => {
+      expect(doc.start).toBeCloseTo(segments[k].start, 12);
+      expect(doc.span).toBeCloseTo(segments[k].span, 12);
+      // Centre : milieu du segment, sur le cercle de l'anneau.
+      expect(Math.hypot(...doc.center)).toBeCloseTo(RING.radius, 9);
+      expect(dot(doc.center, RING_NORMAL)).toBeCloseTo(0, 9);
+      expect(abscissa(doc.center)).toBeCloseTo(doc.start + doc.span / 2, 6);
+    });
   });
 
-  it('pose les étoiles d’un document dans sa forme, dans l’ordre du texte', () => {
-    /** Corrélation de Pearson entre deux suites. */
-    const correlation = (xs, ys) => {
-      const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
-      const mx = mean(xs);
-      const my = mean(ys);
-      let sxy = 0;
-      let sxx = 0;
-      let syy = 0;
-      xs.forEach((x, i) => {
-        sxy += (x - mx) * (ys[i] - my);
-        sxx += (x - mx) ** 2;
-        syy += (ys[i] - my) ** 2;
-      });
-      return sxy / Math.sqrt(sxx * syy);
-    };
-    // Un document de 60 passages de chaque forme : ids choisis jusqu'à couvrir les cinq formes.
-    const seen = new Set();
-    for (let id = 1; id < 400 && seen.size < SHAPES.length; id++) {
-      const kind = constellationShape([0, 0, 0], id, 60).kind;
-      if (seen.has(kind)) continue;
-      seen.add(kind);
-      const data = {
-        documents: [{ id, title: 'Doc', type: 'pdf' }],
-        stars: Array.from({ length: 60 }, (_, p) => ({
-          chunk_id: id * 1000 + p,
-          document_id: id,
-          position: p,
-        })),
-      };
-      const layout = layoutConstellations(data);
-      const { center, shape } = layout.documents[0];
-      const offsets = Array.from({ length: layout.count }, (_, i) =>
-        [0, 1, 2].map((k) => layout.positions[i * 3 + k] - center[k]),
-      );
-      for (const d of offsets) expect(Math.hypot(...d), kind).toBeLessThan(shape.radius * 1.3);
-      const ranks = offsets.map((_, i) => i);
-      const along = (d, w) => d[0] * w[0] + d[1] * w[1] + d[2] * w[2];
-      if (kind === 'torus') {
-        // Le tour de l'anneau, dans l'ordre du texte : l'angle autour de l'axe croît avec le rang.
-        let previous = Math.atan2(along(offsets[0], shape.v), along(offsets[0], shape.u));
-        let turn = 0;
-        const angles = offsets.map((d) => {
-          const a = Math.atan2(along(d, shape.v), along(d, shape.u));
-          let delta = a - previous;
-          if (delta > Math.PI) delta -= 2 * Math.PI;
-          if (delta < -Math.PI) delta += 2 * Math.PI;
-          previous = a;
-          turn += delta;
-          return turn;
-        });
-        expect(correlation(ranks, angles), kind).toBeGreaterThan(0.95);
-        expect(Math.abs(angles.at(-1) - angles[0]), kind).toBeGreaterThan(Math.PI * 1.6);
-      } else {
-        // Formes étoilées : d'un pôle à l'autre, la hauteur sur l'axe descend avec le rang.
-        expect(
-          correlation(
-            ranks,
-            offsets.map((d) => -along(d, shape.axis)),
-          ),
-          kind,
-        ).toBeGreaterThan(0.75);
-      }
-      // Les étoiles sont sur la surface : jamais au centre de la forme.
-      for (const d of offsets) expect(Math.hypot(...d), kind).toBeGreaterThan(shape.radius * 0.25);
-    }
-    expect(seen.size).toBe(SHAPES.length);
-  });
-
-  it('tire la nébuleuse d’un document de façon reproductible, sur sa surface, normales unitaires ou nulles', () => {
-    const layout = layoutConstellations(demo);
-    const kinds = new Set();
+  it('pose les étoiles d’un document le long de son segment, dans l’ordre du texte', () => {
+    const layout = layoutRing(demo);
+    const widen = bandWiden(layout.total);
     for (const doc of layout.documents) {
-      kinds.add(doc.shape.kind);
-      const a = nebulaPoints(doc.center, doc.shape, doc.id, 400);
-      const b = nebulaPoints(doc.center, doc.shape, doc.id, 400);
-      expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
-      expect(a.positions).toHaveLength(1200);
-      let surface = 0;
-      for (let i = 0; i < 400; i++) {
-        const n = Math.hypot(a.normals[i * 3], a.normals[i * 3 + 1], a.normals[i * 3 + 2]);
-        if (n > 0) {
-          surface++;
-          expect(n).toBeCloseTo(1, 5);
-        }
-        const p = a.positions.subarray(i * 3, i * 3 + 3);
-        const d = Math.hypot(p[0] - doc.center[0], p[1] - doc.center[1], p[2] - doc.center[2]);
-        expect(d).toBeLessThan(doc.shape.radius * 1.15);
-      }
-      // Silhouette née de la densité : presque tous les grains sur la surface (le tore : tous), un voile
-      // intérieur très léger pour les autres formes.
-      if (doc.shape.kind === 'torus') expect(surface).toBe(400);
-      else expect(surface / 400).toBeGreaterThan(0.82);
-    }
-    expect(kinds.size).toBeGreaterThanOrEqual(4);
-  });
-
-  it('tire les grains uniformément en aire, même sur un ellipsoïde aplati', () => {
-    // Ellipsoïde aplati le long de son axe (1 × 0,5 × 1) : les calottes |x, z| < 0,5 portent 18,5 % de l'aire
-    // (intégrale de surface) ; un tirage naïf par direction (p = S·d) n'en mettrait que 13,4 %.
-    const shape = {
-      ...constellationShape([0, 0, 0], 1, 100),
-      kind: 'ellipsoid',
-      scale: [1, 0.5, 1],
-      axis: [0, 1, 0],
-      u: [1, 0, 0],
-      v: [0, 0, 1],
-      radius: 1,
-    };
-    const { positions, normals } = nebulaPoints([0, 0, 0], shape, 7, 20000);
-    let polar = 0;
-    let surface = 0;
-    for (let i = 0; i < 20000; i++) {
-      if (normals[i * 3 + 1] === 0 && normals[i * 3] === 0 && normals[i * 3 + 2] === 0) continue;
-      surface++;
-      if (Math.hypot(positions[i * 3], positions[i * 3 + 2]) < 0.5) polar++;
-    }
-    expect(polar / surface).toBeGreaterThan(0.165);
-    expect(polar / surface).toBeLessThan(0.205);
-  });
-
-  it('ne pose jamais une nébuleuse dans une autre, et un nouveau document ne déplace personne', () => {
-    for (const data of [demo, galaxy([3, 40, 7, 120, 9, 60, 200, 15, 33, 80, 5, 140])]) {
-      const layout = layoutConstellations(data);
-      const docs = layout.documents;
-      for (let a = 0; a < docs.length; a++) {
-        for (let b = a + 1; b < docs.length; b++) {
-          const A = docs[a].center;
-          const B = docs[b].center;
-          const d = Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
-          expect(d).toBeGreaterThan(docs[a].shape.radius + docs[b].shape.radius);
-        }
+      const stars = demo.stars
+        .filter((s) => s.document_id === doc.id)
+        .sort((a, b) => a.position - b.position || a.chunk_id - b.chunk_id);
+      let previous = -Infinity;
+      for (const star of stars) {
+        const p = starAt(layout, star.chunk_id);
+        // Dans la bande : autour du cercle, peu hors du plan, toujours hors de l'orbe.
+        expect(Math.abs(Math.hypot(p[0], p[1], p[2]) - RING.radius)).toBeLessThan(RING.spread * widen * 2.7);
+        expect(Math.abs(dot(p, RING_NORMAL))).toBeLessThan(RING.lift * widen * 2.7);
+        expect(Math.hypot(...p)).toBeGreaterThan(ORB.radius);
+        // Dans le segment de son document, abscisse croissante avec la position dans le texte.
+        const s = abscissa(p);
+        expect(s).toBeGreaterThanOrEqual(doc.start - 1e-9);
+        expect(s).toBeLessThanOrEqual(doc.start + doc.span + 1e-9);
+        expect(s).toBeGreaterThan(previous);
+        previous = s;
       }
     }
-    // Sans voisins, le centre est celui du rang seul ; un document ajouté (M4) tombe au même endroit que dans
-    // une disposition complète.
-    expect(documentCenter(4, 0.6, [])).toEqual(documentCenter(4, 0.6));
-    const before = layoutConstellations(galaxy([4, 6, 9]));
-    const added = layoutDocument(
-      { id: 13, type: 'pdf' },
-      3,
-      galaxy([0, 0, 0, 5]).stars.map((s) => ({ ...s, document_id: 13 })),
-      before.documents,
+  });
+
+  it('un nouveau document (id plus grand) prend le dernier segment ; les autres se resserrent', () => {
+    const before = layoutRing(galaxy([4, 6]));
+    const after = layoutRing(galaxy([4, 6, 9]));
+    expect(after.documents[2].start).toBeGreaterThan(after.documents[1].start + after.documents[1].span);
+    // Les autres documents gardent leur ordre et leur part relative ; ils glissent le long de l'anneau
+    // (Galaxy anime la transition), sans changer de place relative.
+    expect(after.documents[0].start).toBeLessThanOrEqual(before.documents[0].start + 1e-12);
+    expect(after.documents[1].span / after.documents[0].span).toBeCloseTo(
+      before.documents[1].span / before.documents[0].span,
+      9,
     );
-    const full = layoutConstellations({
-      documents: [...galaxy([4, 6, 9]).documents, { id: 13, title: 'x', type: 'pdf' }],
+    expect(abscissa(after.documents[1].center)).toBeLessThan(abscissa(before.documents[1].center));
+    // Une grande galaxie bouge à peine : un document de 42 passages déplace les autres de quelques degrés.
+    const big = layoutRing(demo);
+    const more = layoutRing({
+      documents: [...demo.documents, { id: 999, title: 'Nouveau', type: 'pdf' }],
       stars: [
-        ...galaxy([4, 6, 9]).stars,
-        ...galaxy([0, 0, 0, 5]).stars.map((s) => ({ ...s, document_id: 13 })),
+        ...demo.stars,
+        ...Array.from({ length: 42 }, (_, p) => ({ chunk_id: 900000 + p, document_id: 999, position: p })),
       ],
     });
-    expect(added.center).toEqual(full.documents[3].center);
+    const moved = Math.abs(abscissa(more.documents[10].center) - abscissa(big.documents[10].center));
+    expect(moved).toBeLessThan(0.15);
   });
 
   it('ignore les étoiles d’un document inconnu', () => {
     const data = galaxy([3]);
     data.stars.push({ chunk_id: 999, document_id: 404, position: 0 });
-    const layout = layoutConstellations(data);
+    const layout = layoutRing(data);
     expect(layout.count).toBe(3);
     expect(layout.index.has(999)).toBe(false);
   });
 
   it('accepte une galaxie sans étoiles (list_chunk_refs absente) et une réponse vide', () => {
-    const empty = layoutConstellations({ documents: demo.documents, stars: [] });
+    const empty = layoutRing({ documents: demo.documents, stars: [] });
     expect(empty.count).toBe(0);
     expect(empty.documents).toHaveLength(20);
     expect(empty.documents.every((d) => d.stars === 0)).toBe(true);
-    expect(layoutConstellations(null).count).toBe(0);
+    // Segments égaux.
+    expect(empty.documents[7].span).toBeCloseTo(empty.documents[0].span, 12);
+    expect(layoutRing(null).count).toBe(0);
   });
 
   it('échantillonne régulièrement au-delà du plafond, sans changer les positions gardées', () => {
-    const full = layoutConstellations(demo);
-    const capped = layoutConstellations(demo, { maxStars: 500 });
+    const full = layoutRing(demo);
+    const capped = layoutRing(demo, { maxStars: 500 });
     expect(capped.sampled).toBe(true);
     expect(capped.total).toBe(demo.stars.length);
     expect(capped.count).toBeGreaterThanOrEqual(499);
     expect(capped.count).toBeLessThanOrEqual(500);
     const chunkId = capped.chunkIds[17];
-    const i = capped.index.get(chunkId);
-    const j = full.index.get(chunkId);
-    expect(Array.from(capped.positions.slice(i * 3, i * 3 + 3))).toEqual(
-      Array.from(full.positions.slice(j * 3, j * 3 + 3)),
-    );
+    expect(starAt(capped, chunkId)).toEqual(starAt(full, chunkId));
+  });
+
+  it('élargit un peu la bande des grandes galaxies', () => {
+    expect(bandWiden(10)).toBe(1);
+    expect(bandWiden(WIDEN.ref)).toBe(1);
+    expect(bandWiden(WIDEN.ref * 2)).toBeCloseTo(Math.SQRT2, 9);
+    expect(bandWiden(1e6)).toBe(WIDEN.max);
   });
 
   it('code les types de document', () => {
@@ -305,51 +207,43 @@ describe('disposition des constellations', () => {
     expect(typeCode('inconnu')).toBe(2);
   });
 
-  it('relie les nébuleuses par des filaments reproductibles qui ne traversent pas le prisme', () => {
-    const layout = layoutConstellations(demo);
-    const links = filamentLinks(layout.documents);
-    expect(links.length).toBeGreaterThan(10);
-    for (const [a, b] of links) {
-      // Toujours vers un rang précédent : un document ajouté ne change pas les liens des autres.
-      expect(a).toBeLessThan(b);
-      const A = layout.documents[a].center;
-      const B = layout.documents[b].center;
-      for (let k = 0; k <= 20; k++) {
-        const t = k / 20;
-        const x = A[0] + (B[0] - A[0]) * t;
-        const z = A[2] + (B[2] - A[2]) * t;
-        expect(Math.hypot(x, z)).toBeGreaterThan(FILAMENT.clearance - 0.2);
-      }
-    }
-    const fewer = filamentLinks(layout.documents.slice(0, 12));
-    expect(links.slice(0, fewer.length)).toEqual(fewer);
-
-    const a = dustFilaments(layout.documents, { perUnit: 100 });
-    const b = dustFilaments(layout.documents, { perUnit: 100 });
-    expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
-    expect(a.positions).toHaveLength(a.seeds.length * 3);
-    expect(a.seeds.length).toBeGreaterThan(500);
-    expect(a.positions.every(Number.isFinite)).toBe(true);
-    // Plafond respecté (arrondi par filament).
-    expect(dustFilaments(layout.documents, { perUnit: 100, cap: 300 }).seeds.length).toBeLessThanOrEqual(
-      300 + links.length,
-    );
-    // Moins de deux documents : aucun filament.
-    expect(dustFilaments(layout.documents.slice(0, 1)).seeds.length).toBe(0);
+  it('incline l’anneau une fois pour toutes (repère orthonormé)', () => {
+    expect(Math.hypot(...RING_NORMAL)).toBeCloseTo(1, 12);
+    expect(dot(EX, RING_NORMAL)).toBeCloseTo(0, 12);
+    expect(dot(EZ, RING_NORMAL)).toBeCloseTo(0, 12);
+    // Vu de l'accueil (+z, un peu au-dessus), l'anneau est une bande fine qui monte vers la droite.
+    expect(RING_NORMAL[1]).toBeGreaterThan(0.8);
+    expect(RING_NORMAL[0]).toBeLessThan(0);
+    const p = ringPoint(1.2, RING.radius, 0);
+    expect(Math.hypot(...p)).toBeCloseTo(RING.radius, 12);
   });
 
-  it('tire l’orbe qui englobe la scène de façon reproductible', () => {
-    const radius = orbRadius(20);
-    expect(radius).toBeGreaterThan(ORBIT.inner + 2);
-    expect(orbRadius(80)).toBeGreaterThan(radius);
-    const a = orbPoints(500, radius, mulberry32(3));
-    const b = orbPoints(500, radius, mulberry32(3));
+  it('tire l’orbe, le halo et la bande de décor de façon reproductible', () => {
+    const a = orbPoints(500, mulberry32(3));
+    const b = orbPoints(500, mulberry32(3));
     expect(Array.from(a.positions)).toEqual(Array.from(b.positions));
     for (let i = 0; i < 500; i++) {
       const r = Math.hypot(a.positions[i * 3], a.positions[i * 3 + 1], a.positions[i * 3 + 2]);
-      expect(Math.abs(r - radius)).toBeLessThan(radius * ORB.thickness * 5);
-      expect(Math.hypot(a.normals[i * 3], a.normals[i * 3 + 1], a.normals[i * 3 + 2])).toBeCloseTo(1, 5);
+      expect(Math.abs(r - ORB.radius)).toBeLessThan(ORB.radius * ORB.thickness * 5);
     }
+    const halo = haloPoints(800, mulberry32(4));
+    let near = 0;
+    for (let i = 0; i < 800; i++) {
+      const r = Math.hypot(halo.positions[i * 3], halo.positions[i * 3 + 1], halo.positions[i * 3 + 2]);
+      expect(r).toBeGreaterThanOrEqual(ORB.radius * HALO.inner - 1e-5);
+      expect(r).toBeLessThanOrEqual(ORB.radius * (HALO.inner + HALO.max) + 1e-5);
+      if (r < ORB.radius * (HALO.inner + HALO.reach)) near++;
+    }
+    // Clairsemé et plus dense près de la surface.
+    expect(near / 800).toBeGreaterThan(0.5);
+    const band = bandPoints(2000, mulberry32(5));
+    expect(Array.from(band.positions)).toEqual(Array.from(bandPoints(2000, mulberry32(5)).positions));
+    let around = 0;
+    for (let i = 0; i < 2000; i++) {
+      const p = band.positions.subarray(i * 3, i * 3 + 3);
+      if (Math.abs(Math.hypot(p[0], p[1], p[2]) - RING.radius) < RING.decorSpread * 2) around++;
+    }
+    expect(around / 2000).toBeGreaterThan(0.9);
   });
 });
 

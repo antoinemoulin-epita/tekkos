@@ -13,7 +13,7 @@ import { Probe, PROBE_COUNT } from '../../front/src/objects/Probe.js';
 import { MAX_STRANDS, Threads } from '../../front/src/objects/Threads.js';
 import { Capsule } from '../../front/src/objects/Capsule.js';
 import { echoAngles, ThresholdRing } from '../../front/src/objects/ThresholdRing.js';
-import { layoutConstellations } from '../../front/src/world/layout.js';
+import { layoutRing, RING } from '../../front/src/world/layout.js';
 import { defaultViewport } from '../../front/src/world/screen.js';
 import { mulberry32 } from '../../front/src/world/rng.js';
 import demo from '../../front/src/lab/fixtures/demo-galaxy.json';
@@ -143,30 +143,56 @@ describe('PaperSheet', () => {
 });
 
 describe('Galaxy, palier 2', () => {
-  it('ajoute les étoiles d’un document déposé sans déplacer les autres', () => {
+  it('ajoute les étoiles d’un document déposé sur le dernier segment ; les autres glissent sans saut', () => {
     const galaxy = new Galaxy(ctx());
     galaxy.setData(demo);
-    const before = galaxy.layout.positions.slice();
+    const before = galaxy.layout;
     const result = galaxy.addStars(ingest.chunks, ingest.document);
     expect(result.count).toBe(ingest.chunk_count);
     expect(result.positions).toHaveLength(ingest.chunk_count * 3);
     expect(result.space).toBe(galaxy.object3d);
     expect(galaxy.count).toBe(demo.stars.length + ingest.chunk_count);
-    expect(Array.from(galaxy.layout.positions.slice(0, before.length))).toEqual(Array.from(before));
-    // Mêmes positions qu'une disposition complète avec le nouveau document.
-    const full = layoutConstellations({
+    // Mêmes positions qu'une disposition complète avec le nouveau document (le dernier segment).
+    const full = layoutRing({
       documents: [...demo.documents, ingest.document],
       stars: [...demo.stars, ...ingest.chunks.map((c) => ({ ...c, document_id: ingest.document.id }))],
     });
+    expect(Array.from(galaxy.layout.positions)).toEqual(Array.from(full.positions));
     const i = full.index.get(ingest.chunks[5].chunk_id);
     expect(result.positions[15]).toBeCloseTo(full.positions[i * 3], 5);
     expect(result.positions[16]).toBeCloseTo(full.positions[i * 3 + 1], 5);
+    expect(full.documents.at(-1).id).toBe(ingest.document.id);
+    // Les étoiles déjà là partent de leur ancienne place (aFrom) et glissent jusqu'à la nouvelle.
+    const from = galaxy.object3d.geometry.getAttribute('aFrom');
+    const old = demo.stars[100].chunk_id;
+    const j = galaxy.layout.index.get(old);
+    const k = before.index.get(old);
+    expect(from.getX(j)).toBeCloseTo(before.positions[k * 3], 6);
+    expect(from.getZ(j)).toBeCloseTo(before.positions[k * 3 + 2], 6);
+    const fresh = galaxy.layout.index.get(ingest.chunks[0].chunk_id);
+    expect(from.getX(fresh)).toBe(galaxy.layout.positions[fresh * 3]);
+    expect(galaxy.relayout).toBe(0);
+    expect(galaxy.material.uniforms.uRelayout.value).toBe(0);
+    run(galaxy, 1.3);
+    expect(galaxy.relayout).toBe(1);
     // Cachées jusqu'à leur arrivée.
     expect(galaxy.birth).toBe(0);
     const birth = galaxy.object3d.geometry.getAttribute('aBirth');
     const last = galaxy.layout.index.get(ingest.chunks[41].chunk_id);
     expect(birth.getX(last)).toBe(1);
     expect(birth.getX(0)).toBe(0);
+  });
+
+  it('en mouvement réduit, la nouvelle disposition est prise sans glissement', () => {
+    const galaxy = new Galaxy(ctx('haute', { reducedMotion: true }));
+    galaxy.setData(demo);
+    galaxy.addStars(ingest.chunks, ingest.document, { hidden: false });
+    expect(galaxy.relayout).toBe(1);
+    // Mêmes données rechargées : rien ne bouge, aucun glissement.
+    const still = new Galaxy(ctx());
+    still.setData(demo);
+    still.setData(structuredClone(demo));
+    expect(still.relayout).toBe(1);
   });
 
   it('renvoie les positions existantes si le document est déjà dans la galaxie', () => {
@@ -219,8 +245,9 @@ describe('Galaxy, palier 2', () => {
     const galaxy = new Galaxy(ctx());
     galaxy.setData(demo);
     const extent = galaxy.shockExtent(new Vector3(0, 0, 0));
-    expect(extent).toBeGreaterThan(8);
-    expect(extent).toBeLessThan(20);
+    // Toutes les étoiles sont sur l'anneau : rayon de l'anneau plus l'étalement de la bande et le front.
+    expect(extent).toBeGreaterThan(RING.radius + galaxy.shockWidth);
+    expect(extent).toBeLessThan(RING.radius + 0.6 + galaxy.shockWidth);
   });
 });
 

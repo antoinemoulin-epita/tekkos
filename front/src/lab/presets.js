@@ -92,7 +92,7 @@ export const PRESETS = Object.freeze({
     },
   },
   'papier-dissolution': {
-    title: 'M4 · dissolution en 42 particules vers la nouvelle constellation',
+    title: 'M4 · dissolution en 42 particules vers le nouveau segment de l’anneau',
     station: 'documents',
     fixtures: ['ingest'],
     setup(world, { ingest }) {

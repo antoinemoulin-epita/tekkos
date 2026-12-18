@@ -1,11 +1,11 @@
 /**
- * Noms des documents près de leur constellation (carte, M10, THE_PLAN §6). Un Text de troika par document,
- * tous regroupés dans un BatchedText : un seul appel de dessin, quel que soit le nombre de documents.
- * Chaque nom suit sa constellation (repère de la galaxie, qui tourne), fait face à la caméra, garde une
- * taille d'écran constante et s'estompe avec la distance. Les noms des constellations de la face cachée de
- * la galaxie s'effacent, et deux noms qui se chevauchent à l'écran ne restent pas l'un sur l'autre : le plus
+ * Noms des documents près de leur segment de l'anneau (carte, M10, THE_PLAN §6). Un Text de troika par
+ * document, tous regroupés dans un BatchedText : un seul appel de dessin, quel que soit le nombre de documents.
+ * Chaque nom suit son segment (repère de la galaxie, qui tourne), juste à l'extérieur de la bande, fait face à
+ * la caméra, garde une taille d'écran constante et s'estompe avec la distance. Les noms des segments de la
+ * moitié arrière de l'anneau s'effacent, et deux noms qui se chevauchent à l'écran ne restent pas l'un sur l'autre : le plus
  * proche de la caméra (ou celui du document mis en avant) garde sa place, l'autre s'efface en douceur.
- * Les types filtrés et les documents hors de la constellation mise en avant s'effacent comme leurs étoiles.
+ * Les types filtrés et les documents hors du document mis en avant s'effacent comme leurs étoiles.
  *
  * Police : celle des étiquettes (JetBrains Mono .woff auto-hébergée) ; titres nettoyés par
  * sanitizeTitleText (aucune police de secours téléchargée). En basse : pas de noms 3D, la liste HTML de la
@@ -19,13 +19,14 @@ import { approach, easeOutCubic, Ramp } from './ramp.js';
 
 /** Hauteur du texte en pixels CSS. */
 const TEXT_PX = 13;
-/** Décalage du nom au-dessus du centre de la constellation, en pixels CSS. */
-const LIFT_PX = 14;
+/** Décalage du nom au-dessus du milieu du segment, en pixels CSS. */
+const LIFT_PX = 16;
 /**
- * Décalage minimal vers l'extérieur de la galaxie (unités du monde), pour ne pas couvrir les étoiles ; une grande
- * constellation pousse son nom au-delà de son rayon.
+ * Décalage vers l'extérieur de la galaxie (unités du monde), depuis le milieu du segment : juste au-delà de la
+ * bande, pour ne pas couvrir les étoiles ; un document qui donne un rayon (`shape.radius`) pousse son nom
+ * au-delà.
  */
-const OUTSET = 1.3;
+const OUTSET = 0.3;
 const OUTSET_MARGIN = 0.35;
 /** Estompage selon la distance à la caméra : pleine opacité avant NEAR, 25 % au-delà de FAR. */
 const NEAR = 10;

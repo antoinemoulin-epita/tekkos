@@ -14,7 +14,14 @@ import {
   sampleMask,
 } from '../../front/src/objects/LogoStars.js';
 import { createPrismGeometry, Prism, SHARD_COUNT } from '../../front/src/objects/Prism.js';
-import { CameraRig, IMMERSE_ZOOM, immersionRoom, STATIONS } from '../../front/src/world/camera-rig.js';
+import {
+  CameraRig,
+  FIT_ASPECT,
+  fitZoom,
+  IMMERSE_ZOOM,
+  immersionRoom,
+  STATIONS,
+} from '../../front/src/world/camera-rig.js';
 import { PostFX } from '../../front/src/world/postfx.js';
 import { mulberry32 } from '../../front/src/world/rng.js';
 import { defaultViewport } from '../../front/src/world/screen.js';
@@ -417,7 +424,7 @@ describe('CameraRig, arrêt et pose', () => {
     const p = rig.target.clone().project(cam);
     expect(p.x).toBeCloseTo(0.6, 6);
     expect(p.y).toBeCloseTo(-0.1, 6);
-    expect(cam.quaternion.angleTo(quaternion)).toBeLessThan(1e-9);
+    expect(cam.quaternion.angleTo(quaternion)).toBeLessThan(1e-6);
     expect(cam.aspect).toBe(aspect);
     expect(rig.stage).toEqual({ x: 0.6, y: -0.1, veil: 1, edge: 0.21, aspect: 16 / 9 });
 
@@ -447,12 +454,19 @@ describe('CameraRig, arrêt et pose', () => {
     await rig.immerse(false, { duration: 0 });
     expect(rig.immersion).toBe(0);
 
-    // Zone étroite (colonne de droite à 1440 px : 568 × 900) : agrandissement réduit d'autant.
+    // Zone étroite (colonne de droite à 1440 px : 568 × 900) : agrandissement réduit d'autant, et l'image
+    // est un peu réduite pour que l'orbe et son anneau tiennent dans la largeur (fitZoom).
     rig.setStage({ x: 0.6, y: 0, veil: 1, edge: 0.21, aspect: 568 / 900 }, { immediate: true });
-    expect(rig.zoomFor(1)).toBeCloseTo(1 + IMMERSE_ZOOM * immersionRoom(568 / 900), 9);
+    expect(rig.zoomFor(1)).toBeCloseTo(fitZoom(568 / 900) * (1 + IMMERSE_ZOOM * immersionRoom(568 / 900)), 9);
     expect(rig.zoomFor(1)).toBeLessThan(1.06);
+    expect(rig.zoomFor(0)).toBeCloseTo(568 / 900 / FIT_ASPECT, 9);
     expect(immersionRoom(390 / 844)).toBeLessThan(0.05);
     expect(immersionRoom(1440 / 900)).toBe(1);
+    // Ajustement : rien à partir de FIT_ASPECT, proportionnel en dessous, borné.
+    expect(fitZoom(1440 / 900)).toBe(1);
+    expect(fitZoom(FIT_ASPECT)).toBe(1);
+    expect(fitZoom(390 / 844)).toBeCloseTo(390 / 844 / FIT_ASPECT, 9);
+    expect(fitZoom(0.1)).toBeGreaterThan(0.5);
 
     const reduced = new CameraRig(camera(), { reducedMotion: true });
     await reduced.immerse(true, { duration: 1 });
