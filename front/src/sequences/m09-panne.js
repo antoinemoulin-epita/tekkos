@@ -20,9 +20,19 @@
  * Mouvement réduit : fissures sans envol, lueur fixe, brouillage léger et fixe, fondus de 0,2 s.
  * Caméra : si elle n'est pas déjà à la pose de la question (M5), elle y recule pendant la fracture (les
  * éclats écartés restent dans l'image) ; mobile : recul plus grand ; mouvement réduit : saut sans vol.
+ * Immersion (cameraRig.immersion) : la caméra se rapproche pendant la fracture et l'alerte, puis revient
+ * pendant la recomposition (aucune en mouvement réduit).
  */
 import { gsap } from './gsap.js';
-import { addGate, applyPose, cameraTween, capturePose, questionPose, stationPose } from './helpers.js';
+import {
+  addGate,
+  applyPose,
+  cameraTween,
+  capturePose,
+  immerseTween,
+  questionPose,
+  stationPose,
+} from './helpers.js';
 import {
   ALERT_BLINK_HZ,
   catchUpScale,
@@ -104,6 +114,8 @@ export function build(ctx) {
   if (moveCamera && !variant.reduced) {
     cameraTween(tl, rig, startPose, wide, { at: L.fracture, duration: d.shatter });
   }
+  // Temps fort : immersion pendant la fracture (tenue pendant l'alerte), retour à la recomposition.
+  immerseTween(tl, rig, true, { at: L.fracture, duration: d.shatter, reduced: variant.reduced });
   if (postfx) {
     tl.fromTo(
       postfx,
@@ -128,6 +140,7 @@ export function build(ctx) {
     L.recomposition,
   );
   tl.to(prism, { shatter: 0, duration: d.recompose, ease: 'power2.inOut' }, L.recomposition);
+  immerseTween(tl, rig, false, { at: L.recomposition, duration: d.recompose, reduced: variant.reduced });
   tl.to(prism, { alertGlow: 0, duration: d.recompose, ease: 'power1.inOut' }, L.recomposition);
   if (postfx) tl.to(postfx, { glitch: 0, duration: d.recompose * 0.75, ease: 'power1.in' }, L.recomposition);
 

@@ -21,6 +21,10 @@
  * carte), World écoute donc la fenêtre et ignore le pointeur quand il survole l'interface (world/pointer.js).
  * À la création, les particules convergent vers leur place (entrée de 1,4 s ; immédiate en mouvement réduit).
  *
+ * Cadrage (world/stage.js) : à la navigation et au redimensionnement, World lit la mise en page (data-stage de
+ * #page, [data-stage-area]) et la donne à cameraRig.setStage : la scène se centre dans sa zone, le voile de
+ * lecture de la galaxie n'existe que sous la colonne d'une page « side ». refreshStage() le relit à la demande.
+ *
  * Importé dynamiquement par boot/world-loader.js après le premier affichage, jamais au niveau repli.
  */
 import { Color, PerspectiveCamera, REVISION, Scene, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
@@ -48,6 +52,7 @@ import { isInterfaceTarget } from './pointer.js';
 import { PostFX } from './postfx.js';
 import { mulberry32 } from './rng.js';
 import { defaultViewport, pointScale } from './screen.js';
+import { readStage } from './stage.js';
 
 const FRAME_HISTORY = 120;
 /** Classe posée sur <html> en mode carte : le canvas reçoit alors les pointeurs (app.css). */
@@ -160,6 +165,8 @@ export class World {
 
     this.postfx = new PostFX(renderer, this.scene, this.camera, this.quality);
     this.resize();
+    // Cadrage de la page affichée, sans transition (première image).
+    this.refreshStage({ immediate: true });
 
     this.loop = new Loop((dt, t, frameMs) => this._frame(dt, t, frameMs));
     this.loop.reducedMotion = this.reducedMotion;
@@ -300,9 +307,8 @@ export class World {
     }
     this.cameraRig.stop();
     const camera = this.camera;
-    // Pas de décalage de film : la cible de l'orbite est au centre de l'image.
-    camera.filmOffset = 0;
-    camera.updateProjectionMatrix();
+    // La projection (cadrage de la page, immersion de la finale) reste au rig : updateProjection() à
+    // chaque image. Sur la carte (data-stage center), la cible de l'orbite est au centre de l'image.
     const controls = new OrbitControls(camera, controlsElement);
     controls.target.copy(this.cameraRig.target);
     controls.enableDamping = !this.reducedMotion;
@@ -515,6 +521,21 @@ export class World {
     return () => this._frameListeners.delete(listener);
   }
 
+  /**
+   * Relit la mise en page (world/stage.js) et cadre la scène en conséquence (cameraRig.setStage).
+   * Monde figé (captures fx-lab) : sans transition, puis une image.
+   * @param {{duration?: number, immediate?: boolean}} [options]
+   * @returns {import('./camera-rig.js').Stage | null} cadrage visé, null si le monde n'existe pas encore
+   */
+  refreshStage({ duration = 1.2, immediate = false } = {}) {
+    if (!this.cameraRig) return null;
+    const stage = readStage(this.viewport);
+    const now = immediate || this.frozen;
+    void this.cameraRig.setStage(stage, { duration, immediate: now });
+    if (this.frozen) this.renderFrame(0);
+    return stage;
+  }
+
   /** Recalcule tailles et rapport de pixels à partir de la fenêtre. */
   resize() {
     if (!this.renderer) return;
@@ -571,6 +592,8 @@ export class World {
       dpr: this.renderer.getPixelRatio(),
       size: [size.x, size.y],
       station: this.cameraRig.station,
+      stage: { ...this.cameraRig.stage },
+      immersion: this.cameraRig.immersion,
       running: this.loop.running,
       frozen: this.frozen,
       time: this.loop.motionTime,
@@ -635,10 +658,14 @@ export class World {
 
   _frame(dt, t, frameMs) {
     this.renderer.info.reset();
-    if (this._map) this._map.controls.update(dt);
-    else this.cameraRig.update(dt, t);
-    // Voile de lecture de la galaxie : suit le cadrage (prisme à droite, texte à gauche) ; aucun sur la carte.
-    this.galaxy.readingVeil = this._map ? 0 : this.cameraRig.screenShift;
+    const rig = this.cameraRig;
+    if (this._map) {
+      this._map.controls.update(dt);
+      rig.updateProjection();
+    } else rig.update(dt, t);
+    // Voile de lecture de la galaxie : sous la colonne de l'interface (page « side ») ; aucun sur la carte.
+    this.galaxy.readingVeil = this._map ? 0 : rig.stage.veil;
+    this.galaxy.readingEdge = rig.stage.edge;
     for (const object of this.objects) object.update(dt, t);
     this.postfx.render(dt);
     if (frameMs > 0) {
@@ -653,7 +680,11 @@ export class World {
       target.addEventListener(type, handler);
       this._offs.push(() => target.removeEventListener(type, handler));
     };
-    add(window, 'resize', () => this.resize());
+    add(window, 'resize', () => {
+      this.resize();
+      // La scène suit sa zone (passage du seuil de 1100 px…) ; saut en mouvement réduit.
+      this.refreshStage({ duration: 0.6, immediate: this.reducedMotion });
+    });
     add(document, 'visibilitychange', () => {
       if (document.visibilityState === 'hidden') this.loop.stop();
       else if (!this.frozen && !this.contextLost && this.ready) this.loop.start();
@@ -691,10 +722,15 @@ export class World {
         const station = stationFor(page);
         if (this._map) {
           // La page carte garde son orbite ; toute autre page rend la caméra aux stations.
-          if (station === 'map') return;
+          if (station === 'map') {
+            this.refreshStage({ duration: 1.6 });
+            return;
+          }
           this.exitMapMode();
         }
         this.cameraRig.goTo(station);
+        // Après goTo : en mouvement réduit, le nouveau cadrage se pose dans le même fondu que la station.
+        this.refreshStage({ duration: 1.6 });
       }),
     );
     this._offs.push(

@@ -13,11 +13,22 @@
  * « Reformuler » et « Voir le passage le plus proche » sont en HTML (ui/chat.js) : la séquence n'ajoute
  * aucune information, elle la montre.
  *
+ * Immersion (cameraRig.immersion) : la caméra se rapproche pendant l'onde et les échos, puis revient à
+ * l'extinction (aucune en mouvement réduit).
+ *
  * Critères d'acceptation (THE_PLAN §6 M7) : aucune réponse inventée (le prisme ne passe jamais à
  * « answer ») ; meilleure distance et seuil affichés (HTML, et échos hors de l'anneau) ; crédits : HTML.
  */
 import { EASES, gsap } from './gsap.js';
-import { applyPose, cameraTween, capturePose, probeRestPoint, questionPose, stationPose } from './helpers.js';
+import {
+  applyPose,
+  cameraTween,
+  capturePose,
+  immerseTween,
+  probeRestPoint,
+  questionPose,
+  stationPose,
+} from './helpers.js';
 import { m07Timings } from './timing.js';
 
 export const meta = Object.freeze({
@@ -131,6 +142,9 @@ export function build(ctx) {
     );
   }
   if (moveCamera && !variant.reduced) cameraTween(tl, rig, startPose, wide, { at: L.onde, duration: 1.1 });
+  // Temps fort : immersion pendant l'onde et les échos, retour à l'extinction.
+  immerseTween(tl, rig, true, { at: L.onde, duration: d.shock, reduced: variant.reduced });
+  immerseTween(tl, rig, false, { at: L.extinction, duration: d.fade, reduced: variant.reduced });
   tl.fromTo(
     ring,
     { opacity: 0 },

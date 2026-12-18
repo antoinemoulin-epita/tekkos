@@ -23,7 +23,8 @@ export function capturePose(rig) {
 }
 
 /**
- * Pose d'une station (camera-rig.js) ; station inconnue : pose courante.
+ * Pose d'une station (camera-rig.js) ; station inconnue : pose courante. Les stations n'ont pas de
+ * décalage propre (frameX 0) : le cadrage de la page vient de cameraRig.setStage.
  * @param {World['cameraRig']} rig
  * @param {string} [name]
  * @returns {CameraPose}
@@ -34,7 +35,7 @@ export function stationPose(rig, name = rig.station) {
   return {
     position: new Vector3().fromArray(station.position),
     target: new Vector3().fromArray(station.target),
-    frameX: station.frameX,
+    frameX: 0,
   };
 }
 
@@ -102,6 +103,30 @@ export function cameraTween(tl, rig, from, to, { at, duration, ease = 'prism.out
     },
     at,
   );
+}
+
+/**
+ * Immersion d'un temps fort dans une timeline (CameraRig.immersion, 0 à 1) : la caméra se rapproche
+ * (`on`), puis revient. Animée par la timeline, pour que les sauts aux étiquettes (fx-lab) soient exacts ;
+ * elle ne retarde aucune information (rien n'attend sa fin). Mouvement réduit : rien (pas de mouvement de
+ * caméra).
+ * @param {gsap.core.Timeline} tl
+ * @param {World['cameraRig']} rig
+ * @param {boolean} on
+ * @param {{at: number | string, duration: number, reduced?: boolean}} options
+ */
+export function immerseTween(tl, rig, on, { at, duration, reduced = false }) {
+  if (reduced) return;
+  tl.to(rig, { immersion: on ? 1 : 0, duration, ease: on ? 'prism.out' : 'power2.inOut' }, at);
+}
+
+/**
+ * Décalage supplémentaire (frameX) qui ramène le point visé au centre de l'écran, quel que soit le cadrage
+ * de la page (M6 : la page de la source se place par rapport à l'écran et au panneau HTML, pas à la zone).
+ * @param {World['cameraRig']} rig
+ */
+export function screenCenterFrameX(rig) {
+  return -(rig.stageTarget?.x ?? 0);
 }
 
 // --- Courbes ---
@@ -324,4 +349,6 @@ export function retireObjects(world, { soft = true, keep = [] } = {}) {
     if (world.postfx) world.postfx.setGlitch(0);
   }
   if (!keep.includes('map') && world.mapMode) world.exitMapMode();
+  // Immersion d'un temps fort interrompu : la caméra revient (immédiat pour une remise à zéro franche).
+  world.cameraRig?.immerse?.(false, { duration: soft ? 0.4 : 0 });
 }

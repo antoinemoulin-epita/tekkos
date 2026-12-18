@@ -14,11 +14,15 @@
  * Le logo est placé au-dessus du centre (offsetY 0,2) : les étoiles additives n'écrivent pas la
  * profondeur, le prisme ne doit pas passer devant les lettres. Sur la carte en grand écran, la liste
  * occupe la droite : le logo se pose à gauche, à mi-hauteur, hors du prisme et du panneau.
- * Mouvement réduit : pas de migration ; la galaxie s'efface (0,2 s), le logo apparaît en fondu, tient
- * 2 s, puis la galaxie revient en fondu. Mobile : logo plus large (fill 0,86), migration plus courte.
+ * Immersion (cameraRig.immersion) : la caméra se rapproche pendant l'envol et revient pendant le retour ;
+ * les points du logo sont calculés pour la caméra rapprochée (taille et place à l'arrivée inchangées).
+ * Mouvement réduit : pas de migration ni d'immersion ; la galaxie s'efface (0,2 s), le logo apparaît en
+ * fondu, tient 2 s, puis la galaxie revient en fondu. Mobile : logo plus large (fill 0,86), migration plus
+ * courte.
  */
 import { Vector3 } from 'three';
 import { gsap } from './gsap.js';
+import { immerseTween } from './helpers.js';
 import { m10Timings } from './timing.js';
 
 export const meta = Object.freeze({
@@ -45,12 +49,12 @@ const LOGO_SHIFT_X = 0.25;
 const _right = new Vector3();
 
 /**
- * Largeur visible à une distance de la caméra.
+ * Largeur visible à une distance de la caméra (zoom compris, comme LogoStars.getTargets).
  * @param {import('three').PerspectiveCamera} camera
  * @param {number} distance
  */
 function visibleWidth(camera, distance) {
-  return 2 * distance * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
+  return (2 * distance * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) / (camera.zoom || 1);
 }
 
 /**
@@ -95,14 +99,21 @@ export function build(ctx) {
   const state = { assigned: 0, controls: controls?.enabled ?? null };
 
   const count = Math.min(MAX_POINTS, galaxy.morphCapacity);
+  const rig = world.cameraRig;
+  // Le logo arrive caméra rapprochée (immersion) : ses points sont posés plus petits d'autant, pour qu'il
+  // ait à l'arrivée la taille et la place prévues (zoom autour du centre de l'image).
+  const zoomNow = world.camera?.zoom || 1;
+  const zoomEnd = variant.reduced || !rig?.zoomFor ? zoomNow : rig.zoomFor(1);
+  const s = zoomNow / zoomEnd;
   // Carte sur grand écran : la liste occupe la droite ; le logo se pose dans la partie libre, à gauche.
   const beside = world.mapMode && !variant.mobile && window.innerWidth >= SIDE_PANEL_MIN_WIDTH;
   const targets = world.logoStars.getTargets(count, {
     distance: LOGO_DISTANCE,
-    fill: beside ? LOGO_FILL.beside : variant.mobile ? LOGO_FILL.mobile : LOGO_FILL.desktop,
-    offsetY: beside ? LOGO_OFFSET_Y_BESIDE : LOGO_OFFSET_Y,
+    fill: s * (beside ? LOGO_FILL.beside : variant.mobile ? LOGO_FILL.mobile : LOGO_FILL.desktop),
+    offsetY: s * (beside ? LOGO_OFFSET_Y_BESIDE : LOGO_OFFSET_Y),
   });
-  if (beside) shiftSideways(targets, world.camera, -LOGO_SHIFT_X * visibleWidth(world.camera, LOGO_DISTANCE));
+  if (beside)
+    shiftSideways(targets, world.camera, -s * LOGO_SHIFT_X * visibleWidth(world.camera, LOGO_DISTANCE));
 
   // --- envol ---
   tl.addLabel('envol', L.envol);
@@ -134,6 +145,10 @@ export function build(ctx) {
       L.envol,
     );
   }
+
+  // Temps fort : immersion pendant l'envol (le logo se forme en se rapprochant), retour avec les étoiles.
+  immerseTween(tl, rig, true, { at: L.envol, duration: d.morphIn, reduced: variant.reduced });
+  immerseTween(tl, rig, false, { at: L.retour, duration: d.morphOut, reduced: variant.reduced });
 
   // --- logo ---
   tl.addLabel('logo', L.logo);

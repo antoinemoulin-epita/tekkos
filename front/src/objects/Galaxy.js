@@ -36,7 +36,8 @@
  *   allume le top-K rang par rang ; highlight() et pickHit() relient étoiles et citations.
  * Aucun de ces réglages n'ajoute d'appel de dessin : tout passe par les uniforms et deux attributs.
  *
- * Voile de lecture (`readingVeil`) : sur grand écran, le décor s'atténue sous la zone de texte (gauche).
+ * Voile de lecture (`readingVeil`, `readingEdge`) : sur une page « side » en grand écran, le décor
+ * s'atténue sous la colonne de l'interface (à gauche du bord de la zone de la scène).
  *
  * Palier 4 (M10) :
  * - finale : morphTo(targets) fait migrer les étoiles (puis le décor) vers les points du logo
@@ -211,6 +212,7 @@ export class Galaxy {
         uFocus: { value: 0 },
         uFocusDoc: { value: NO_DOC },
         uVeil: { value: 0 },
+        uVeilEdge: { value: -1 },
         uColors: {
           value: [new Color(PALETTE.pdf), new Color(PALETTE.docx), new Color(PALETTE.txt)],
         },
@@ -344,15 +346,24 @@ export class Galaxy {
   }
 
   /**
-   * Voile de lecture : décalage du prisme vers la droite de l'écran (CameraRig.screenShift, 0 à 1), posé par
-   * World à chaque image. Au-dessus de 0, le décor et les étoiles au repos s'atténuent à gauche de l'image,
-   * sous le texte de l'interface ; les étoiles allumées, survolées ou qui arrivent restent entières.
+   * Voile de lecture : force (0 à 1, CameraRig.stage.veil), posée par World à chaque image. Au-dessus de 0,
+   * le décor et les étoiles au repos s'atténuent à gauche de `readingEdge`, sous la colonne de l'interface ;
+   * les étoiles allumées, survolées ou qui arrivent restent entières.
    */
   get readingVeil() {
     return this.material.uniforms.uVeil.value;
   }
   set readingVeil(value) {
     this.material.uniforms.uVeil.value = Math.max(0, Math.min(1, Number(value) || 0));
+  }
+
+  /** Bord gauche de la zone de la scène (x de l'écran, −1 à 1 ; CameraRig.stage.edge) : le voile finit là. */
+  get readingEdge() {
+    return this.material.uniforms.uVeilEdge.value;
+  }
+  set readingEdge(value) {
+    const v = Number(value);
+    this.material.uniforms.uVeilEdge.value = Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : -1;
   }
 
   /** Document mis en avant (focusDocument), ou null. */

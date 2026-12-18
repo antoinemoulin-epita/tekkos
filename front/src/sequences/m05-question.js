@@ -15,6 +15,8 @@
  * Règle des 800 ms : la réponse HTML ne dépend jamais de la séquence (ui/chat.js écrit seul). Quand
  * `retrieval` arrive alors que la sonde vole encore, la timeline accélère pour que l'onde parte au plus
  * 800 ms après (catchUpScale) ; le premier morceau de réponse accélère de même la fin de la séquence.
+ * Immersion (cameraRig.immersion) : de « shock » à « threads », la caméra se rapproche (l'onde, l'allumage
+ * et les fils remplissent la zone de la scène), puis revient pendant la capsule.
  * Variantes : mouvement réduit (pas de vol de caméra ni de trajet, couleurs posées en 0,2 s, mêmes
  * informations) ; mobile (≤ 819 px : plus courte, caméra plus reculée, sonde au-dessus du prisme) ; basse (pas d'étiquettes 3D,
  * fils simplifiés : géré par les objets).
@@ -35,6 +37,7 @@ import {
   bezierPoint,
   cameraTween,
   capturePose,
+  immerseTween,
   isNotFound,
   probeRestPoint,
   questionPose,
@@ -265,6 +268,7 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
   const d = T.durations;
   const k = items.length;
   const threshold = Number(retrieval?.threshold);
+  const rig = world.cameraRig;
 
   // --- shock ---
   tl.addLabel('shock', L.shock);
@@ -300,6 +304,14 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
     undefined,
     L.shock,
   );
+  // Temps fort (immersion) : de l'onde jusqu'aux fils ; retour pendant la capsule.
+  const reduced = variant.reduced;
+  immerseTween(tl, rig, true, { at: L.shock, duration: clamp(L.threads - L.shock, 0.6, 1.4), reduced });
+  immerseTween(tl, rig, false, {
+    at: L.capsule,
+    duration: clamp(L.answer - L.capsule + d.settle * 0.5, 0.6, 1.2),
+    reduced,
+  });
   if (variant.reduced) {
     tl.fromTo(
       galaxy,
@@ -449,6 +461,15 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
   }
   tl.to(probe, { opacity: RESIDUAL, duration: d.settle, ease: 'power1.out' }, L.answer);
   if (Number.isFinite(T.end)) tl.to({}, { duration: 0.001 }, T.end);
+}
+
+/**
+ * @param {number} value
+ * @param {number} min
+ * @param {number} max
+ */
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
 }
 
 /**

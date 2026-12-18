@@ -14,7 +14,7 @@ import {
   sampleMask,
 } from '../../front/src/objects/LogoStars.js';
 import { createPrismGeometry, Prism, SHARD_COUNT } from '../../front/src/objects/Prism.js';
-import { CameraRig, STATIONS } from '../../front/src/world/camera-rig.js';
+import { CameraRig, IMMERSE_ZOOM, immersionRoom, STATIONS } from '../../front/src/world/camera-rig.js';
 import { PostFX } from '../../front/src/world/postfx.js';
 import { mulberry32 } from '../../front/src/world/rng.js';
 import { defaultViewport } from '../../front/src/world/screen.js';
@@ -375,6 +375,12 @@ describe('Capsule, trajet animable', () => {
   });
 });
 
+/** Pose de la caméra pour l'instant 0 et matrices à jour (le renderer le fait à chaque image). */
+function step(rig, cam) {
+  rig.update(0, 0);
+  cam.updateMatrixWorld();
+}
+
 describe('CameraRig, arrêt et pose', () => {
   it('pose() saute ou vole vers une pose quelconque ; stop() arrête sur place', async () => {
     const cam = camera();
@@ -395,6 +401,91 @@ describe('CameraRig, arrêt et pose', () => {
     // goTo et focusOn marchent toujours.
     await rig.goTo('map', { immediate: true });
     expect(rig.position.toArray()).toEqual(STATIONS.map.position);
+  });
+
+  it('setStage place le point visé au centre de la zone (décalage du tronc), sans tourner la caméra', () => {
+    const cam = camera();
+    const rig = new CameraRig(cam);
+    rig.goTo('chat', { immediate: true });
+    step(rig, cam);
+    const quaternion = cam.quaternion.clone();
+    const aspect = cam.aspect;
+    expect(rig.target.clone().project(cam).x).toBeCloseTo(0, 6);
+
+    rig.setStage({ x: 0.6, y: -0.1, veil: 1, edge: 0.21 }, { immediate: true });
+    step(rig, cam);
+    const p = rig.target.clone().project(cam);
+    expect(p.x).toBeCloseTo(0.6, 6);
+    expect(p.y).toBeCloseTo(-0.1, 6);
+    expect(cam.quaternion.angleTo(quaternion)).toBeLessThan(1e-9);
+    expect(cam.aspect).toBe(aspect);
+    expect(rig.stage).toEqual({ x: 0.6, y: -0.1, veil: 1, edge: 0.21, aspect: 16 / 9 });
+
+    // Les stations ne portent plus de décalage : goTo garde le cadrage de la page.
+    rig.goTo('dashboard', { immediate: true });
+    step(rig, cam);
+    expect(rig.frameX).toBe(0);
+    expect(rig.target.clone().project(cam).x).toBeCloseTo(0.6, 6);
+  });
+
+  it('immersion : zoom de IMMERSE_ZOOM autour du centre de la scène ; rien en mouvement réduit', async () => {
+    const cam = camera();
+    const rig = new CameraRig(cam);
+    rig.goTo('chat', { immediate: true });
+    rig.setStage({ x: 0.5, y: 0 }, { immediate: true });
+    step(rig, cam);
+    const side = rig.target.clone().add(new Vector3(1, 0.5, 0));
+    const before = side.clone().project(cam);
+    rig.immersion = 1;
+    step(rig, cam);
+    expect(cam.zoom).toBeCloseTo(1 + IMMERSE_ZOOM, 9);
+    // Le centre de la scène ne bouge pas ; un point voisin s'en écarte de 14 %.
+    expect(rig.target.clone().project(cam).x).toBeCloseTo(0.5, 6);
+    const after = side.clone().project(cam);
+    expect(after.x - 0.5).toBeCloseTo((before.x - 0.5) * (1 + IMMERSE_ZOOM), 5);
+    expect(after.y).toBeCloseTo(before.y * (1 + IMMERSE_ZOOM), 5);
+    await rig.immerse(false, { duration: 0 });
+    expect(rig.immersion).toBe(0);
+
+    // Zone étroite (colonne de droite à 1440 px : 568 × 900) : agrandissement réduit d'autant.
+    rig.setStage({ x: 0.6, y: 0, veil: 1, edge: 0.21, aspect: 568 / 900 }, { immediate: true });
+    expect(rig.zoomFor(1)).toBeCloseTo(1 + IMMERSE_ZOOM * immersionRoom(568 / 900), 9);
+    expect(rig.zoomFor(1)).toBeLessThan(1.06);
+    expect(immersionRoom(390 / 844)).toBeLessThan(0.05);
+    expect(immersionRoom(1440 / 900)).toBe(1);
+
+    const reduced = new CameraRig(camera(), { reducedMotion: true });
+    await reduced.immerse(true, { duration: 1 });
+    expect(reduced.immersion).toBe(0);
+    reduced.immersion = 1;
+    expect(reduced.zoomFor()).toBe(1);
+  });
+
+  it('voile : le bord prend sa place quand le voile s’allume, la garde quand il s’éteint', () => {
+    const rig = new CameraRig(camera());
+    void rig.setStage({ x: 0.6, y: 0, veil: 1, edge: 0.21 }, { duration: 1 });
+    expect(rig.stage.edge).toBeCloseTo(0.21, 9);
+    expect(rig.stage.veil).toBeLessThan(1);
+    rig.setStage({ x: 0.6, y: 0, veil: 1, edge: 0.21 }, { immediate: true });
+    void rig.setStage({ x: 0, y: 0, veil: 0, edge: -1 }, { duration: 1 });
+    expect(rig.stageTarget.edge).toBeCloseTo(0.21, 9);
+    rig.dispose();
+  });
+
+  it('mouvement réduit : station et cadrage de la navigation passent dans un seul fondu', async () => {
+    const fade = vi.fn((swap) => new Promise((resolve) => setTimeout(() => (swap(), resolve()), 10)));
+    const rig = new CameraRig(camera(), { reducedMotion: true, fade });
+    const going = rig.goTo('chat', { duration: 1.6 });
+    void rig.setStage({ x: 0.6, y: 0, veil: 1, edge: 0.21 }, { duration: 1.6 });
+    expect(rig.stage.x).toBe(0);
+    await going;
+    expect(fade).toHaveBeenCalledTimes(1);
+    expect(rig.stage.x).toBeCloseTo(0.6, 9);
+    expect(rig.position.toArray()).toEqual(STATIONS.chat.position);
+    // Seul (redimensionnement) : son propre fondu.
+    await rig.setStage({ x: 0, y: 0, veil: 0 }, { duration: 0.6 });
+    expect(fade).toHaveBeenCalledTimes(2);
+    expect(rig.stage.x).toBe(0);
   });
 
   it('en mouvement réduit, stop() annule le saut du fondu en cours', async () => {

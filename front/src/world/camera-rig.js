@@ -4,35 +4,52 @@
  * (≤ 200 ms) puis saut, sans vol de caméra. Légère dérive d'ambiance, figée en mouvement réduit.
  *
  * API des séquences : goTo(station), focusOn(point), pose(position, target), release() et stop() (arrêt
- * sur place d'une transition, avant d'animer position, target et frameX à la main).
+ * sur place d'une transition, avant d'animer position, target et frameX à la main) ; immerse(on) ou la
+ * propriété animable `immersion` (0 à 1) pour les temps forts.
  *
- * Cadrage : `frameX` place la cible à gauche ou à droite de l'écran (−1 à 1, en coordonnées d'écran)
- * par un décalage de film (filmOffset), sans tourner la caméra. Il s'annule sur écran étroit, où le
- * contenu occupe toute la largeur.
+ * Cadrage (« scène », contrat data-stage de #page, voir world/stage.js) : `setStage({x, y, veil, edge})`
+ * place le point visé au centre de la zone de la scène, en coordonnées d'écran (−1 à 1), par un décalage
+ * du tronc de vision (setViewOffset), sans tourner la caméra. World le calcule à chaque navigation et au
+ * redimensionnement ; la transition est douce (fondu ≤ 200 ms en mouvement réduit). Les stations ne portent
+ * plus de décalage : `frameX` reste un décalage supplémentaire (0 par défaut) que les séquences peuvent
+ * animer (M6 : la page de la source se cale sur l'écran et non sur la zone).
+ *
+ * Immersion : à 1, l'image est agrandie autour du centre de la scène (zoom de la caméra) : l'action remplit
+ * sa zone. L'agrandissement dépend de la place (rapport largeur sur hauteur de la zone, immersionRoom) :
+ * IMMERSE_ZOOM dans une zone large, presque rien dans une zone étroite (portrait, colonne de droite à
+ * 1100 px), où l'action touche déjà les bords. Jamais en mouvement réduit. Le zoom vaut aussi en mode carte
+ * (OrbitControls garde la position, le rig garde la projection : updateProjection()).
  */
 import { Vector3 } from 'three';
 import { gsap } from 'gsap';
 import { EASES } from '../sequences/eases.js';
 
 /**
- * @typedef {{position: [number, number, number], target: [number, number, number], frameX: number}} Station
+ * @typedef {{position: [number, number, number], target: [number, number, number]}} Station
+ */
+
+/**
+ * Cadrage de la scène. x, y : centre de la zone de la scène à l'écran (−1 à 1, y vers le haut) ;
+ * veil : force du voile de lecture de la galaxie (0 à 1) ; edge : bord gauche de la zone (x de l'écran) ;
+ * aspect : largeur sur hauteur de la zone (place pour l'immersion).
+ * @typedef {{x: number, y: number, veil: number, edge: number, aspect: number}} Stage
  */
 
 /** @type {Readonly<Record<string, Station>>} */
 export const STATIONS = Object.freeze({
-  home: { position: [0, 1.2, 15], target: [0, 0, 0], frameX: 0.38 },
-  auth: { position: [2.5, 1.5, 16], target: [0, 0, 0], frameX: 0.42 },
-  dashboard: { position: [-5.5, 3.2, 14], target: [0, 0, 0], frameX: 0.42 },
-  documents: { position: [6, -1.8, 14.5], target: [0, 0, 0], frameX: 0.45 },
-  chat: { position: [0, 0.6, 9], target: [0, 0.1, 0], frameX: 0.5 },
-  map: { position: [0, 10, 24], target: [0, 0, 0], frameX: 0 },
-  default: { position: [2.5, 1.5, 16], target: [0, 0, 0], frameX: 0.4 },
+  home: { position: [0, 1.2, 15], target: [0, 0, 0] },
+  auth: { position: [2.5, 1.5, 16], target: [0, 0, 0] },
+  dashboard: { position: [-5.5, 3.2, 14], target: [0, 0, 0] },
+  documents: { position: [6, -1.8, 14.5], target: [0, 0, 0] },
+  chat: { position: [0, 0.6, 9], target: [0, 0.1, 0] },
+  map: { position: [0, 10, 24], target: [0, 0, 0] },
+  default: { position: [2.5, 1.5, 16], target: [0, 0, 0] },
   // Stations de fx-lab.
-  'lab-prism': { position: [0, 0.5, 6.5], target: [0, 0, 0], frameX: 0 },
-  'lab-galaxy': { position: [0, 7, 25], target: [0, 0, 0], frameX: 0 },
+  'lab-prism': { position: [0, 0.5, 6.5], target: [0, 0, 0] },
+  'lab-galaxy': { position: [0, 7, 25], target: [0, 0, 0] },
   // Préréglages du palier 2 : la sonde des préréglages est en (1,2 ; 0,7 ; 4,2).
-  'lab-probe': { position: [1.6, 1.5, 10.2], target: [1.2, 0.7, 4.2], frameX: 0 },
-  'lab-question': { position: [1.5, 3, 20], target: [1.5, 0.8, 0], frameX: 0 },
+  'lab-probe': { position: [1.6, 1.5, 10.2], target: [1.2, 0.7, 4.2] },
+  'lab-question': { position: [1.5, 3, 20], target: [1.5, 0.8, 0] },
 });
 
 const PAGE_STATIONS = Object.freeze({
@@ -48,6 +65,16 @@ const PAGE_STATIONS = Object.freeze({
   galaxy: 'map',
 });
 
+/** Agrandissement de l'image à pleine immersion dans une zone large (+14 %, autour du centre de la scène). */
+export const IMMERSE_ZOOM = 0.14;
+/** Rapports largeur sur hauteur de la zone : sans place pour l'immersion, puis toute la place. */
+const ROOM_NONE = 0.45;
+const ROOM_FULL = 1;
+/** Cadrage neutre : scène au centre d'un écran 16:9, sans voile. */
+export const CENTER_STAGE = Object.freeze({ x: 0, y: 0, veil: 0, edge: -1, aspect: 16 / 9 });
+/** Décalage maximal du centre de la scène (le point visé reste dans l'image). */
+const MAX_SHIFT = 0.9;
+
 /**
  * Station d'une page.
  * @param {string | null | undefined} page valeur de data-page
@@ -57,14 +84,48 @@ export function stationFor(page) {
   return (page && PAGE_STATIONS[page]) || 'default';
 }
 
-const _drift = new Vector3();
+/**
+ * Valeurs du décalage du tronc de vision (setViewOffset avec fullWidth = aspect, fullHeight = 1) qui
+ * placent l'axe de la caméra au point (x, y) de l'écran (−1 à 1, y vers le haut).
+ * @param {number} x
+ * @param {number} y
+ * @param {number} aspect
+ * @returns {{offsetX: number, offsetY: number}}
+ */
+export function viewOffsetFor(x, y, aspect) {
+  return { offsetX: (-x * aspect) / 2, offsetY: y / 2 };
+}
 
 /**
- * Part du cadrage horizontal appliquée selon le rapport de l'image : nulle sous 0,9, pleine au-dessus de 1,4.
- * @param {number} aspect
+ * Part de IMMERSE_ZOOM permise par la zone de la scène (0 à 1) : nulle sous un rapport 0,45 (portrait),
+ * pleine à partir de 1 (zone au moins aussi large que haute).
+ * @param {number} aspect largeur sur hauteur de la zone
  */
-function wideness(aspect) {
-  return Math.min(1, Math.max(0, (aspect - 0.9) / 0.5));
+export function immersionRoom(aspect) {
+  const a = Number.isFinite(aspect) ? aspect : CENTER_STAGE.aspect;
+  return Math.max(0, Math.min(1, (a - ROOM_NONE) / (ROOM_FULL - ROOM_NONE)));
+}
+
+const _drift = new Vector3();
+
+/** @param {number} v */
+const clampShift = (v) => Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, Number.isFinite(v) ? v : 0));
+/** @param {number} v */
+const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+
+/**
+ * @param {Stage} out
+ * @param {Partial<Stage>} from
+ */
+function copyStage(out, from) {
+  out.x = clampShift(from.x ?? 0);
+  out.y = clampShift(from.y ?? 0);
+  out.veil = clamp01(from.veil ?? 0);
+  out.edge = Math.max(-1, Math.min(1, Number.isFinite(from.edge) ? /** @type {number} */ (from.edge) : -1));
+  const aspect = Number(from.aspect);
+  out.aspect =
+    Number.isFinite(aspect) && aspect > 0 ? Math.max(0.2, Math.min(5, aspect)) : CENTER_STAGE.aspect;
+  return out;
 }
 
 export class CameraRig {
@@ -83,7 +144,25 @@ export class CameraRig {
 
     this.position = new Vector3();
     this.target = new Vector3();
+    /** Décalage horizontal supplémentaire (écran, −1 à 1) posé par une séquence ; 0 aux stations. */
     this.frameX = 0;
+    /**
+     * Immersion des temps forts (0 à 1), animable par les séquences (gsap) ou par immerse().
+     * Sans effet en mouvement réduit.
+     */
+    this.immersion = 0;
+    /** @type {Stage} cadrage courant (lecture seule hors du rig) */
+    this.stage = { ...CENTER_STAGE };
+    /** @type {Stage} */
+    this._stageTo = { ...CENTER_STAGE };
+    this._stageFrom = { ...CENTER_STAGE };
+    this._stageProgress = { p: 1 };
+    /** @type {gsap.core.Tween | null} */
+    this._stageTween = null;
+    this._stageId = 0;
+    /** @type {gsap.core.Tween | null} */
+    this._immerseTween = null;
+
     this._from = { position: new Vector3(), target: new Vector3(), frameX: 0 };
     this._to = { position: new Vector3(), target: new Vector3(), frameX: 0 };
     this._progress = { p: 1 };
@@ -92,7 +171,13 @@ export class CameraRig {
     /** Numéro de la dernière transition demandée (une transition remplacée n'écrit plus la pose). */
     this._travelId = 0;
     this._fading = false;
+    /** Fondu de mouvement réduit dont le saut n'a pas encore eu lieu (un cadrage s'y joint). */
+    this._swapPending = false;
+    /** @type {(() => void) | null} saut du cadrage à faire au milieu du fondu en cours */
+    this._stageSnap = null;
     this._aspect = camera.aspect;
+    /** Dernière projection posée (pour ne recalculer la matrice qu'au changement). */
+    this._applied = { x: Number.NaN, y: Number.NaN, aspect: Number.NaN, zoom: Number.NaN };
     this._apply(STATIONS.default);
   }
 
@@ -105,7 +190,7 @@ export class CameraRig {
   goTo(name, { duration = 1.6, immediate = false } = {}) {
     const station = STATIONS[name] ?? STATIONS.default;
     this.station = STATIONS[name] ? name : 'default';
-    return this._travel(station.position, station.target, station.frameX, { duration, immediate });
+    return this._travel(station.position, station.target, 0, { duration, immediate });
   }
 
   /**
@@ -131,7 +216,7 @@ export class CameraRig {
    * @param {Vector3 | [number, number, number]} position
    * @param {Vector3 | [number, number, number]} target
    * @param {{duration?: number, frameX?: number, immediate?: boolean}} [options] duration 0 ou immediate :
-   *   saut sans transition ; frameX : cadrage horizontal (défaut : le cadrage courant)
+   *   saut sans transition ; frameX : décalage supplémentaire (défaut : le décalage courant)
    * @returns {Promise<void>} résolue à l'arrivée, ou quand la transition est interrompue (stop, goTo…)
    */
   pose(position, target, { duration = 1, frameX = this.frameX, immediate = false } = {}) {
@@ -143,7 +228,8 @@ export class CameraRig {
   /**
    * Arrête sur place toute transition en cours (goTo, focusOn, pose) : la caméra garde la pose atteinte
    * à cet instant, la promesse de la transition est résolue. Sans effet s'il n'y a pas de transition.
-   * Les séquences l'appellent avant d'animer elles-mêmes position, target et frameX.
+   * Les séquences l'appellent avant d'animer elles-mêmes position, target et frameX. Le cadrage de la page
+   * (setStage) et l'immersion continuent.
    */
   stop() {
     // Un fondu de mouvement réduit en cours ne fera pas son saut.
@@ -157,12 +243,106 @@ export class CameraRig {
     return this._tween !== null || this._fading;
   }
 
+  /** Cadrage visé par la dernière demande (setStage), atteint ou non. */
+  get stageTarget() {
+    return this._stageTo;
+  }
+
   /**
-   * Décalage effectif de la cible à l'écran (coordonnées normalisées, 0 à 1) : frameX sur grand écran, 0 sur
-   * écran étroit. Positif : le prisme est poussé à droite et le texte de l'interface occupe la gauche.
+   * Cadrage de la scène : le point visé apparaît en (x, y) de l'écran ; la galaxie reçoit le voile de
+   * lecture (veil, edge). Transition douce ; en mouvement réduit, saut caché par un fondu de l'image
+   * (≤ 200 ms), partagé avec le fondu d'une station demandée juste avant (navigation).
+   * @param {Partial<Stage>} stage
+   * @param {{duration?: number, immediate?: boolean}} [options]
+   * @returns {Promise<void>} résolue à l'arrivée ou à l'interruption
    */
-  get screenShift() {
-    return this.frameX * wideness(this._aspect);
+  setStage(stage, { duration = 1.2, immediate = false } = {}) {
+    const to = copyStage(this._stageTo, stage);
+    // Le bord du voile ne glisse pas : il garde sa place quand le voile s'éteint, et prend la nouvelle
+    // tout de suite quand le voile s'allume depuis zéro.
+    if (to.veil === 0) to.edge = this.stage.edge;
+    else if (this.stage.veil < 1e-3) this.stage.edge = to.edge;
+    this._stageTween?.kill();
+    this._stageTween = null;
+    const id = ++this._stageId;
+    const snap = () => {
+      if (id === this._stageId) copyStage(this.stage, to);
+    };
+    if (immediate || duration <= 0 || sameStage(this.stage, to)) {
+      snap();
+      return Promise.resolve();
+    }
+    if (this.reducedMotion) {
+      if (this._swapPending) {
+        this._stageSnap = snap;
+        return Promise.resolve();
+      }
+      return this._fadeSwap(snap);
+    }
+    const from = copyStage(this._stageFrom, this.stage);
+    this._stageProgress.p = 0;
+    return new Promise((resolve) => {
+      this._stageTween = gsap.to(this._stageProgress, {
+        p: 1,
+        duration,
+        ease: EASES.prismOut,
+        onUpdate: () => {
+          const p = this._stageProgress.p;
+          const s = this.stage;
+          s.x = from.x + (to.x - from.x) * p;
+          s.y = from.y + (to.y - from.y) * p;
+          s.veil = from.veil + (to.veil - from.veil) * p;
+          s.edge = from.edge + (to.edge - from.edge) * p;
+          s.aspect = from.aspect + (to.aspect - from.aspect) * p;
+        },
+        onComplete: () => {
+          this._stageTween = null;
+          resolve();
+        },
+        onInterrupt: () => resolve(),
+      });
+    });
+  }
+
+  /**
+   * Immersion des temps forts : la caméra se rapproche (l'image s'agrandit de IMMERSE_ZOOM autour du
+   * centre de la scène), puis revient. Dans une timeline, animer plutôt `immersion` (sauts aux étiquettes
+   * exacts : sequences/helpers.js, immerseTween). Mouvement réduit : immersion nulle, aucune transition.
+   * @param {boolean} on
+   * @param {{duration?: number}} [options] duration 0 : saut
+   * @returns {Promise<void>} résolue à l'arrivée ou à l'interruption
+   */
+  immerse(on, { duration = 1 } = {}) {
+    // Toute animation de l'immersion s'arrête, y compris celle d'une timeline (séquence déjà arrêtée).
+    gsap.killTweensOf(this, 'immersion');
+    this._immerseTween = null;
+    const to = on && !this.reducedMotion ? 1 : 0;
+    if (duration <= 0 || this.reducedMotion || this.immersion === to) {
+      this.immersion = to;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this._immerseTween = gsap.to(this, {
+        immersion: to,
+        duration,
+        ease: on ? EASES.prismOut : 'power2.inOut',
+        onComplete: () => {
+          this._immerseTween = null;
+          resolve();
+        },
+        onInterrupt: () => resolve(),
+      });
+    });
+  }
+
+  /**
+   * Zoom de la caméra pour un niveau d'immersion, selon la place dans la zone de la scène (M10 : taille
+   * finale du logo).
+   * @param {number} [level] défaut : l'immersion courante
+   */
+  zoomFor(level = this.immersion) {
+    if (this.reducedMotion) return 1;
+    return 1 + IMMERSE_ZOOM * immersionRoom(this.stage.aspect) * clamp01(level);
   }
 
   /** @param {boolean} reduced */
@@ -176,6 +356,7 @@ export class CameraRig {
   }
 
   /**
+   * Pose (position, visée, dérive) puis projection (cadrage, immersion).
    * @param {number} _dt
    * @param {number} t temps de mouvement (figé en mouvement réduit)
    */
@@ -185,19 +366,38 @@ export class CameraRig {
     _drift.set(Math.sin(t * 0.07) * 0.35 * amount, Math.sin(t * 0.05 + 1.3) * 0.2 * amount, 0);
     cam.position.copy(this.position).add(_drift);
     cam.lookAt(this.target);
-    // Décalage de film : la cible apparaît à frameX ; nul sous un rapport 0,9, plein au-dessus de 1,4.
-    const wide = wideness(this._aspect);
-    // Décalage du tronc de vision d'une fraction frameX de sa demi-largeur (voir PerspectiveCamera.updateProjectionMatrix).
-    const halfTan = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom;
-    const offset = -this.frameX * wide * cam.aspect * halfTan * cam.getFilmWidth();
-    if (offset !== cam.filmOffset) {
-      cam.filmOffset = offset;
-      cam.updateProjectionMatrix();
-    }
+    this.updateProjection();
+  }
+
+  /**
+   * Projection seule : décalage du tronc de vision (centre de la scène + frameX) et zoom d'immersion.
+   * Appelée par update(), et directement en mode carte (OrbitControls pose la caméra). La matrice n'est
+   * recalculée que si une valeur change.
+   */
+  updateProjection() {
+    const cam = this.camera;
+    const x = clampShift(this.stage.x + this.frameX);
+    const y = this.stage.y;
+    const zoom = this.zoomFor();
+    const aspect = cam.aspect;
+    const a = this._applied;
+    if (a.x === x && a.y === y && a.aspect === aspect && a.zoom === zoom) return;
+    a.x = x;
+    a.y = y;
+    a.aspect = aspect;
+    a.zoom = zoom;
+    cam.zoom = zoom;
+    const { offsetX, offsetY } = viewOffsetFor(x, y, aspect);
+    // fullWidth / fullHeight = aspect : setViewOffset ne change pas le rapport de l'image.
+    cam.setViewOffset(aspect, 1, offsetX, offsetY, aspect, 1);
   }
 
   dispose() {
     this.stop();
+    this._stageTween?.kill();
+    this._stageTween = null;
+    gsap.killTweensOf(this, 'immersion');
+    this._immerseTween = null;
   }
 
   // --- Interne ---
@@ -205,7 +405,31 @@ export class CameraRig {
   _apply(station) {
     this.position.fromArray(station.position);
     this.target.fromArray(station.target);
-    this.frameX = station.frameX;
+    this.frameX = 0;
+  }
+
+  /**
+   * Fondu de l'image autour d'un saut (mouvement réduit) ; un cadrage demandé avant le saut s'y joint.
+   * @param {() => void} swap
+   */
+  _fadeSwap(swap) {
+    this._swapPending = true;
+    const runStage = () => {
+      const stageSnap = this._stageSnap;
+      this._stageSnap = null;
+      stageSnap?.();
+    };
+    return this.fade(() => {
+      this._swapPending = false;
+      swap();
+      runStage();
+    }).finally(() => {
+      // Fondu interrompu avant son saut : le cadrage en attente est posé quand même.
+      if (this._swapPending) {
+        this._swapPending = false;
+        runStage();
+      }
+    });
   }
 
   _travel(position, target, frameX, { duration, immediate }) {
@@ -230,7 +454,7 @@ export class CameraRig {
     }
     if (this.reducedMotion) {
       this._fading = true;
-      return this.fade(snap).finally(() => {
+      return this._fadeSwap(snap).finally(() => {
         if (id === this._travelId) this._fading = false;
       });
     }
@@ -259,4 +483,18 @@ export class CameraRig {
       });
     });
   }
+}
+
+/**
+ * @param {Stage} a
+ * @param {Stage} b
+ */
+function sameStage(a, b) {
+  return (
+    Math.abs(a.x - b.x) < 1e-4 &&
+    Math.abs(a.y - b.y) < 1e-4 &&
+    Math.abs(a.veil - b.veil) < 1e-4 &&
+    Math.abs(a.edge - b.edge) < 1e-4 &&
+    Math.abs(a.aspect - b.aspect) < 1e-4
+  );
 }

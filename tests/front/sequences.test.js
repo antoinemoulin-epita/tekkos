@@ -48,6 +48,7 @@ import {
   FINALE_HOLD,
 } from '../../front/src/sequences/timing.js';
 import { retireObjects } from '../../front/src/sequences/helpers.js';
+import { IMMERSE_ZOOM } from '../../front/src/world/camera-rig.js';
 import { chunkDocuments } from '../../front/src/sequences/map-page.js';
 import retrieval from '../../front/src/lab/fixtures/demo-retrieval.json';
 import ingest from '../../front/src/lab/fixtures/demo-ingest.json';
@@ -324,10 +325,21 @@ function fakeWorld() {
       station: 'chat',
       position: new Vector3(0, 0.6, 9),
       target: new Vector3(0, 0.1, 0),
-      frameX: 0.5,
+      frameX: 0,
+      immersion: 0,
+      // Page « side » sur grand écran : la scène est centrée à droite.
+      stage: { x: 0.6, y: 0, veil: 1, edge: 0.21 },
+      stageTarget: { x: 0.6, y: 0, veil: 1, edge: 0.21 },
       focusOn: vi.fn(),
+      pose: vi.fn(),
       release: vi.fn(),
       stop: vi.fn(),
+      immerse: vi.fn(function immerse(on) {
+        this.immersion = on ? 1 : 0;
+      }),
+      zoomFor(level = this.immersion) {
+        return 1 + IMMERSE_ZOOM * level;
+      },
     },
     postfx: {
       bloom: 1,
@@ -554,6 +566,52 @@ describe('timelines des séquences', () => {
     run.stop({ reset: 'none' });
   });
 
+  it('M6 : l’étoile visée est au centre de l’écran, même sur une page « side » (page à gauche du panneau)', async () => {
+    const world = fakeWorld();
+    const run = createRun({
+      id: 'm06',
+      world,
+      data: { chunkId: retrieval.top[0].chunk_id, entry: retrieval.top[0], hold: 1.5 },
+      variant: FULL,
+      lab: true,
+      silent: () => true,
+    });
+    const { timeline: tl } = await run.build();
+    tl.seek('surlignage', false);
+    expect(world.cameraRig.frameX).toBeCloseTo(-0.6, 9);
+    tl.seek(tl.duration(), false);
+    expect(world.cameraRig.frameX).toBeCloseTo(0, 9);
+    run.stop({ reset: 'none' });
+  });
+
+  it('immersion des temps forts (M4, M5, M7, M9) : la caméra se rapproche puis revient ; rien en mouvement réduit', async () => {
+    const cases = {
+      m04: [{ type: 'pdf', ingest }, 'arrivee'],
+      m05: [
+        { question: 'Quel délai ?', retrieval, fieldRect: { left: 10, top: 600, width: 400, height: 56 } },
+        'threads',
+      ],
+      m07: [{ retrieval: notfound.retrieval, notfound: notfound.notfound }, 'echos'],
+      m09: [{ incident: {}, hold: 1.5 }, 'alerte'],
+    };
+    for (const [id, [data, peak]] of Object.entries(cases)) {
+      const { run, tl, world } = await buildRun(id, data);
+      tl.seek(tl.labels[peak] + 0.5, false);
+      expect(world.cameraRig.immersion, `${id} au plus fort`).toBeGreaterThan(0.95);
+      tl.seek(tl.duration(), false);
+      expect(world.cameraRig.immersion, `${id} à la fin`).toBeCloseTo(0, 5);
+      // La fin de la séquence ne bouge pas : l'immersion revient avant.
+      run.stop({ reset: 'none' });
+
+      const reduced = await buildRun(id, data, REDUCED);
+      for (const label of SEQUENCES[id].meta.labels) {
+        reduced.tl.seek(label, false);
+        expect(reduced.world.cameraRig.immersion, `${id} réduit ${label}`).toBe(0);
+      }
+      reduced.run.stop({ reset: 'none' });
+    }
+  });
+
   it('M7 : échos posés, sonde froide puis éteinte, prisme sans réponse', async () => {
     const { run, tl, world } = await buildRun('m07', {
       retrieval: notfound.retrieval,
@@ -717,20 +775,27 @@ describe('palier 4 : timelines', () => {
     const world = fakeWorld();
     world.galaxy.morphCapacity = 20000;
     const { run, tl } = await buildRun('m10', {}, FULL, world);
-    expect(world.logoStars.getTargets).toHaveBeenCalledWith(8000, expect.objectContaining({ offsetY: 0.2 }));
+    // Le logo arrive caméra rapprochée : posé plus petit d'autant (taille et place prévues à l'arrivée).
+    const [count, options] = world.logoStars.getTargets.mock.calls[0];
+    expect(count).toBe(8000);
+    expect(options.offsetY).toBeCloseTo(0.2 / (1 + IMMERSE_ZOOM), 9);
+    expect(options.fill).toBeCloseTo(0.62 / (1 + IMMERSE_ZOOM), 9);
     tl.seek('logo', false);
     expect(world.galaxy.morph).toBe(1);
+    expect(world.cameraRig.immersion).toBe(1);
     expect(world.galaxy.setMorphTargets).toHaveBeenCalledTimes(1);
     tl.seek(tl.labels.retour - 0.01, false);
     expect(world.galaxy.morph).toBe(1);
     tl.seek(tl.duration(), false);
     expect(world.galaxy.morph).toBe(0);
+    expect(world.cameraRig.immersion).toBe(0);
     expect(world.galaxy.setMorphTargets).toHaveBeenLastCalledWith(null);
     run.stop({ reset: 'none' });
   });
 
   it('M10 mouvement réduit : fondus, pas de migration', async () => {
     const { run, tl, world } = await buildRun('m10', {}, REDUCED);
+    expect(world.logoStars.getTargets.mock.calls[0][1].offsetY).toBe(0.2);
     tl.seek(0.1, false);
     expect(world.galaxy.morph).toBe(0);
     expect(world.galaxy.opacity).toBeLessThan(1);
@@ -747,7 +812,10 @@ describe('palier 4 : timelines', () => {
     world.galaxy.morph = 0.5;
     world.galaxy.morphAssigned = 300;
     world.mapMode = true;
+    world.cameraRig.immersion = 0.7;
     retireObjects(world, { soft: false, keep: ['map'] });
+    expect(world.cameraRig.immerse).toHaveBeenCalledWith(false, { duration: 0 });
+    expect(world.cameraRig.immersion).toBe(0);
     expect(world.prism.shatter).toBe(0);
     expect(world.postfx.glitch).toBe(0);
     expect(world.galaxy.morph).toBe(0);

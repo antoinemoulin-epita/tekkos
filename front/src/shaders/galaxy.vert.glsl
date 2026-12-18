@@ -26,8 +26,8 @@
 // - carte : uTypeMask (pdf, docx, txt) cache les types filtrés ; uFocus met en avant le document d'indice
 //   uFocusDoc (aDoc : indice du document de l'étoile, de l'ancre ou du grain de nébuleuse).
 // Entrée : à uReveal = 0 les points sont dispersés plus loin et éteints ; ils convergent jusqu'à 1.
-// Voile de lecture : quand le cadrage pousse le prisme à droite (uVeil), le décor et les étoiles au repos
-// s'atténuent progressivement à gauche de l'image, sous le texte de l'interface.
+// Voile de lecture (page « side » en grand écran) : le décor et les étoiles au repos s'atténuent
+// progressivement à gauche du bord de la zone de la scène (uVeilEdge), sous la colonne de l'interface.
 #include "./chunks/twinkle.glsl"
 #include "./chunks/noise.glsl"
 #include "./chunks/particle.glsl"
@@ -57,7 +57,8 @@ uniform float uMorph;      // finale : 0 à sa place, 1 sur le logo
 uniform vec3 uTypeMask;    // types visibles (pdf, docx, txt), 0 à 1
 uniform float uFocus;      // mise en avant d'un document, 0 à 1
 uniform float uFocusDoc;   // indice du document mis en avant (-10 : aucun)
-uniform float uVeil;       // voile de lecture : décalage du prisme à droite (0 : aucun voile)
+uniform float uVeil;       // voile de lecture : force, 0 à 1 (0 : aucun voile)
+uniform float uVeilEdge;   // bord gauche de la zone de la scène (x de l'image, -1 à 1)
 uniform vec3 uColors[3];   // pdf, docx, txt
 uniform vec3 uStarColor;   // lumière d'une étoile, avant la teinte du type
 uniform vec3 uDustColor;   // gris bleuté terne d'une étoile absente de `field`
@@ -206,14 +207,14 @@ void main() {
   // Halo doux autour des étoiles allumées, survolées ou qui arrivent (pas de flou ailleurs).
   float halo = clamp(hit * 0.8 + highlight + flash, 0.0, 1.0) * isStar;
 
-  // Voile de lecture : rampe en x de l'image, de uVeil - 0,34 (voile plein) à uVeil - 0,04 (aucun voile : tout
-  // ce qui est au-dessus ou au-dessous du prisme reste entier). Le décor, plus net qu'avant, s'efface davantage.
+  // Voile de lecture : rampe en x de l'image, de uVeilEdge - 0,26 (voile plein, sous la colonne) à
+  // uVeilEdge (aucun voile : la zone de la scène reste entière). Le décor s'efface davantage que les étoiles.
   vec4 clip = projectionMatrix * mvPosition;
   float ndcX = clip.x / max(clip.w, 1e-4);
-  float side = 1.0 - smoothstep(uVeil - 0.34, uVeil - 0.04, ndcX);
+  float side = 1.0 - smoothstep(uVeilEdge - 0.26, uVeilEdge, ndcX);
   float keep = clamp(hit + highlight + flash, 0.0, 1.0);
-  // Force du voile : suit le cadrage (aucun saut quand frameX revient vers 0, carte ou écran étroit).
-  float veil = smoothstep(0.0, 0.25, uVeil) * side * mix(0.92, 0.55 * (1.0 - 0.5 * uField), isStar) * (1.0 - keep);
+  // Force du voile : suit le cadrage (fondu, aucun saut en passant d'une page « side » à une autre).
+  float veil = uVeil * side * mix(0.92, 0.55 * (1.0 - 0.5 * uField), isStar) * (1.0 - keep);
 
   vColor = color * light * uBrightness * (1.0 - veil);
   vAlpha = alpha;

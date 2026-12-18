@@ -15,7 +15,8 @@
  * l'extrait, type, titre, position, document_id. PDF : /file.php?doc=ID (contrôle du propriétaire côté
  * serveur) ; page non trouvée ou fichier illisible : carte « page non localisée » (PdfPage).
  * Mouvement réduit : pas de vol (fondu de la caméra ≤ 200 ms), page en fondu. Mobile : panneau en bas,
- * page centrée, vol plus court.
+ * page centrée, vol plus court. Cadrage : l'étoile visée est au centre de l'écran (et non de la zone de la
+ * scène d'une page « side ») : la page se place à gauche du panneau HTML comme sur toute page.
  *
  * Critères d'acceptation (THE_PLAN §6 M6) : droits (source.php et file.php, côté serveur) ; worker PDF.js
  * servi par notre domaine (PdfPage) ; surlignage = passage ; Échap ramène la caméra (retour).
@@ -23,7 +24,15 @@
 import { Vector3 } from 'three';
 import { fileUrl } from '../ui/source-panel.js';
 import { EASES, gsap } from './gsap.js';
-import { addGate, cameraTween, capturePose, focusPose, typeOf, whenTrue } from './helpers.js';
+import {
+  addGate,
+  cameraTween,
+  capturePose,
+  focusPose,
+  screenCenterFrameX,
+  typeOf,
+  whenTrue,
+} from './helpers.js';
 import { m06Timings } from './timing.js';
 
 export const meta = Object.freeze({
@@ -114,7 +123,7 @@ export function build(ctx) {
   const star = galaxy.getStarPosition(data.chunkId) ?? new Vector3();
   const from = capturePose(rig);
   const back = state.back;
-  const focus = focusPose(back, star, FOCUS_DISTANCE, 0);
+  const focus = focusPose(back, star, FOCUS_DISTANCE, screenCenterFrameX(rig));
   const offset = variant.mobile ? 0 : PAGE_OFFSET_DESKTOP;
 
   // --- vol ---
@@ -130,7 +139,8 @@ export function build(ctx) {
           depliage.open();
         });
       }
-      if (variant.reduced) rig.focusOn(star, { distance: FOCUS_DISTANCE, immediate: ctx.lab });
+      if (variant.reduced)
+        rig.pose(focus.position, focus.target, { frameX: focus.frameX, immediate: ctx.lab });
       else rig.stop();
     },
     undefined,

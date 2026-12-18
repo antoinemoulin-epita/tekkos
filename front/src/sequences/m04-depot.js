@@ -15,6 +15,8 @@
  *
  * En direct, « envoi » et « traitement » suivent les événements (porte d'attente de 180 s au plus) ; dans
  * fx-lab (data.ingest fourni), une progression simulée rend la timeline entièrement déterministe.
+ * Immersion (cameraRig.immersion) : la caméra se rapproche pendant la dissolution et l'arrivée, puis revient
+ * pendant les dernières arrivées et le compteur (aucune en mouvement réduit).
  * Variantes : mouvement réduit (feuille en fondu, étoiles posées en place, sans trajectoire) ; mobile
  * (dissolution plus courte) ; basse (800 particules au plus : PaperSheet).
  *
@@ -22,7 +24,7 @@
  * erreurs humaines (ui/upload.js) ; la liste HTML est juste même sans monde (la séquence n'y touche pas).
  */
 import { EASES, gsap } from './gsap.js';
-import { addGate } from './helpers.js';
+import { addGate, immerseTween } from './helpers.js';
 import { counterText, counterValue, INGEST_TIMEOUT_MS, m04Timings, particleNote } from './timing.js';
 
 export const meta = Object.freeze({
@@ -165,6 +167,10 @@ export function build(ctx) {
     }
     tl.addLabel('arrivee', t0 + (variant.reduced ? 0 : D * 0.55));
     tl.addLabel('compteur', t0 + D);
+    // Temps fort : la caméra se rapproche jusqu'aux premières arrivées, puis revient avant la fin.
+    const reduced = variant.reduced;
+    immerseTween(tl, world.cameraRig, true, { at: t0, duration: D * 0.55, reduced });
+    immerseTween(tl, world.cameraRig, false, { at: t0 + D - 0.4, duration: 0.4 + d.count, reduced });
     tl.call(
       () => {
         galaxy.birth = 1;
