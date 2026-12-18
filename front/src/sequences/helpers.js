@@ -351,6 +351,9 @@ export function retireObjects(world, { soft = true, keep = [] } = {}) {
       world.galaxy.morph = 0;
     }
   }
+  // Orbe écarté pour une page (dépôt, aperçu) : il revient au centre de sa zone.
+  if (!keep.includes('aside') && world.cameraRig?.aside > 0)
+    void world.cameraRig.setAside(0, { duration: soft ? 0.6 : 0 });
   if (!keep.includes('prism')) {
     world.prism.setState('idle');
     world.prism.glow = 0;

@@ -40,6 +40,7 @@ import { renderDocumentPage, SOURCE_WIDTH } from '../objects/page-source.js';
 import { ORB } from '../world/layout.js';
 import { mulberry32 } from '../world/rng.js';
 import { gsap } from './gsap.js';
+import { asideFor } from './documents-preview.js';
 import { addGate, immerseTween } from './helpers.js';
 import { createMatterClock, dustTargets, placePage, SPRINGS } from './matter.js';
 import { counterText, counterValue, INFO_BUDGET, INGEST_TIMEOUT_MS, m04Timings } from './timing.js';
@@ -158,6 +159,9 @@ export function build(ctx) {
     page.opacity = 0;
     page.showCrisp(true);
     if (reduced) return true;
+    // Sur grand écran, l'orbe glisse à droite pour que la page ne le chevauche pas ; il revient à la dissolution.
+    const orb = world.orbOnScreen?.();
+    if (orb) void world.cameraRig.setAside(asideFor(orb, rect, world.viewport.width, world.cameraRig.aside));
     // Éclosion : la matière se rassemble depuis une nébuleuse autour du point de dépôt (repère de la page).
     const origin = bloomOrigin(rect, page.aspect, data.point);
     page.setTargets(nebula(page.count, origin), {
@@ -308,6 +312,8 @@ export function build(ctx) {
 
     clock.at(t0, () => {
       stopProcessing();
+      // L'orbe revient au centre pendant que la page coule vers lui.
+      if (world.cameraRig.aside > 0) void world.cameraRig.setAside(0, { duration: 0.9 });
       let stars = null;
       if (known) stars = galaxy.addStars(chunks, response.document, { hidden: !reduced });
       if (!state.installed) return;
