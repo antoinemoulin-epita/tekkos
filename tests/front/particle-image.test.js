@@ -1,7 +1,7 @@
 // ParticleImage et ses calculs purs (particle-grid.js), sans WebGL : grille, globe, cibles, ressort, page
 // nette, mouvement réduit, libération des ressources.
 import { describe, expect, it, vi } from 'vitest';
-import { Object3D, PerspectiveCamera } from 'three';
+import { CustomBlending, OneFactor, OneMinusSrcAlphaFactor, Object3D, PerspectiveCamera } from 'three';
 import {
   assignTargets,
   buildGrid,
@@ -15,6 +15,7 @@ import {
   COLUMNS,
   HISTORY_LENGTH,
   HISTORY_STEP,
+  occlusionRatio,
   ParticleImage,
 } from '../../front/src/objects/ParticleImage.js';
 import { defaultViewport } from '../../front/src/world/screen.js';
@@ -317,6 +318,92 @@ describe('ParticleImage', () => {
     expect(crisp).toHaveBeenCalled();
     expect(texture.dispose).toHaveBeenCalled();
     expect(parent.children).toHaveLength(0);
+  });
+
+  it('papier posé : page par défaut, lettres en lumière ; mélange prémultiplié (lumière ou papier opaque)', () => {
+    const image = make();
+    const u = image.material.uniforms;
+    // Une page (setSource sans skipBlank) se pose en papier ; un texte court (skipBlank) reste lumière.
+    const canvas = document.createElement('canvas');
+    canvas.width = 40;
+    canvas.height = 56;
+    image.setSource(canvas, { columns: 20 });
+    expect(u.uRest.value).toBe(1);
+    image.setSource(canvas, { columns: 20, skipBlank: true });
+    expect(u.uRest.value).toBe(0);
+    image.setSource(canvas, { columns: 20, rest: 'light' });
+    expect(u.uRest.value).toBe(0);
+    image.setGrid(buildGrid(page(20, 28), 20, 28), { rest: 'paper' });
+    expect(u.uRest.value).toBe(1);
+    // Particules et page nette : la couleur s'ajoute, l'alpha masque (ONE, ONE_MINUS_SRC_ALPHA).
+    for (const material of [image.material, image.crispMaterial]) {
+      expect(material.blending).toBe(CustomBlending);
+      expect(material.blendSrc).toBe(OneFactor);
+      expect(material.blendDst).toBe(OneMinusSrcAlphaFactor);
+      expect(material.depthWrite).toBe(false);
+    }
+    // Dessinée après tous les objets du monde, étiquettes comprises (ordre 10).
+    expect(image.points.renderOrder).toBeGreaterThan(10);
+    expect(image.crisp.renderOrder).toBeGreaterThan(image.points.renderOrder);
+    // Le plan de la page nette déborde de la page (ombre et halo).
+    image.crisp.geometry.computeBoundingBox();
+    const box = image.crisp.geometry.boundingBox;
+    expect(box.max.x - box.min.x).toBeGreaterThan(1);
+    expect(box.max.y - box.min.y).toBeGreaterThan(image.aspect);
+  });
+
+  it('papier : opaque dès 85 % d’opacité (une respiration ne le rend pas transparent)', () => {
+    expect(occlusionRatio(1)).toBe(1);
+    expect(occlusionRatio(0.86) * 0.86).toBeCloseTo(1, 9);
+    expect(occlusionRatio(0.5) * 0.5).toBeCloseTo(0.5 / 0.85, 9);
+    expect(occlusionRatio(0)).toBe(1);
+    const image = make();
+    image.opacity = 0.9;
+    image.update(1 / 60, 0);
+    expect(image.material.uniforms.uOcclusion.value * 0.9).toBeCloseTo(1, 9);
+  });
+
+  it('papier : les particules restent sous la page nette jusqu’à ce qu’elle soit pleine, puis disparaissent', () => {
+    const image = make();
+    image.setGrid(buildGrid(page(20, 28), 20, 28), { rest: 'paper' });
+    image.texture = /** @type {any} */ ({ dispose() {} });
+    image.showCrisp(true);
+    const u = image.material.uniforms;
+    // Page nette en fondu : particules entières dessous (un fondu croisé laisserait voir l'orbe).
+    play(image, 0.15);
+    expect(image.crispness).toBeGreaterThan(0.05);
+    expect(image.crispness).toBeLessThan(0.98);
+    expect(u.uParticleAlpha.value).toBe(1);
+    play(image, 2);
+    expect(image.crispness).toBeGreaterThan(0.985);
+    expect(u.uParticleAlpha.value).toBe(0);
+    expect(image.points.visible).toBe(false);
+    // Départ : la page redevient lumière (uDepart), les particules reviennent aussitôt.
+    image.setTargets(fibonacciSphere(image.count), {});
+    expect(u.uDepart.value).toBe(0);
+    void image.formTargets();
+    play(image, 1 / 60);
+    expect(u.uDepart.value).toBe(1);
+    expect(u.uParticleAlpha.value).toBe(1);
+    image.texture = null;
+  });
+
+  it('papier : la page nette attend que la page se soit révélée (vague, puis révélation)', () => {
+    const image = make();
+    image.setGrid(buildGrid(page(20, 28), 20, 28), { rest: 'paper' });
+    image.texture = /** @type {any} */ ({ dispose() {} });
+    image.showCrisp(true);
+    image.setTargets(fibonacciSphere(image.count), {});
+    image.morph = 1;
+    void image.formImage();
+    // Le ressort se pose : à cet instant, la vague de révélation n'est pas finie, pas de page nette.
+    let guard = 0;
+    while (!image.settled && guard++ < 600) image.update(1 / 60, 0);
+    expect(image.settled).toBe(true);
+    expect(image.crispness).toBe(0);
+    play(image, 1.5);
+    expect(image.crispness).toBeGreaterThan(0.9);
+    image.texture = null;
   });
 
   it('reset() retire la source sans rien laisser de dessiné', () => {

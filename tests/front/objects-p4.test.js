@@ -475,6 +475,32 @@ describe('CameraRig, arrêt et pose', () => {
     expect(reduced.zoomFor()).toBe(1);
   });
 
+  it('écart (aside) : l’orbe glisse vers la droite au-delà de la borne du cadrage, puis revient', async () => {
+    const cam = camera();
+    const rig = new CameraRig(cam);
+    rig.goTo('documents', { immediate: true });
+    rig.setStage({ x: 0.6, y: 0, veil: 1, edge: 0.21 }, { immediate: true });
+    step(rig, cam);
+    expect(rig.target.clone().project(cam).x).toBeCloseTo(0.6, 6);
+    // Saut : le centre de la scène passe à 0,6 + 0,55 (au-delà de la borne 0,9 du cadrage seul).
+    await rig.setAside(0.55, { duration: 0 });
+    step(rig, cam);
+    expect(rig.target.clone().project(cam).x).toBeCloseTo(1.15, 6);
+    // Borné : l'orbe ne sort jamais en entier de l'image.
+    await rig.setAside(5, { duration: 0 });
+    expect(rig.aside).toBe(1.2);
+    // Transition douce, puis retour à 0.
+    const back = rig.setAside(0, { duration: 0.05 });
+    expect(rig.aside).toBeGreaterThan(0);
+    await back;
+    expect(rig.aside).toBe(0);
+    // Mouvement réduit : saut.
+    const reduced = new CameraRig(camera(), { reducedMotion: true });
+    await reduced.setAside(0.4, { duration: 1 });
+    expect(reduced.aside).toBe(0.4);
+    rig.dispose();
+  });
+
   it('voile : le bord prend sa place quand le voile s’allume, la garde quand il s’éteint', () => {
     const rig = new CameraRig(camera());
     void rig.setStage({ x: 0.6, y: 0, veil: 1, edge: 0.21 }, { duration: 1 });

@@ -50,8 +50,12 @@ export const meta = Object.freeze({
 const PAGE_DEPTH = 4.6;
 /** Bloom pendant la lecture de la page. */
 const READING_BLOOM = 0.3;
-/** Opacité du contenu de la page HTML derrière le panneau pendant la lecture. */
-const CONTENT_DIM = 0.08;
+/**
+ * Opacité du contenu de la page HTML derrière le panneau pendant la lecture : nulle, la page en particules
+ * est un papier clair et opaque, et le moindre reste du contenu (au-dessus du canvas) y laisserait des
+ * ombres grises.
+ */
+const CONTENT_DIM = 0;
 /** Inclinaison du globe (sans étoile, la page naît de l'orbe entier). */
 const GLOBE_TILT = /** @type {[number, number]} */ ([0.32, 0.38]);
 /** Délai maximal de préparation de la page (PDF.js) avant de continuer sans elle (ms). */

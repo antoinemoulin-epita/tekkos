@@ -19,7 +19,7 @@ vi.hoisted(() => {
   }
 });
 import { on } from '../../front/src/bridge/events.js';
-import { chunksOf, previewRect } from '../../front/src/sequences/documents-preview.js';
+import { asideFor, chunksOf, previewRect } from '../../front/src/sequences/documents-preview.js';
 import {
   HOVER_INTENT_MS,
   itemType,
@@ -129,6 +129,24 @@ describe('aperçu côté monde : placement et passages', () => {
     expect(r.left + r.width).toBeLessThanOrEqual(area.left + area.width);
     expect(r.top + r.height / 2).toBeCloseTo(area.top + area.height / 2, 5);
     expect(r.height / r.width).toBeCloseTo(Math.SQRT2, 5);
+  });
+
+  it('à côté de l’orbe : la page garde la place de l’orbe, l’écart pose l’orbe à droite de la page', () => {
+    // Zone de la scène à 1440 × 900 : 568 px de large, orbe centré de rayon 225 px.
+    const area = { left: 872, top: 0, width: 568, height: 900 };
+    const orb = { x: 1156, radius: 225 };
+    const r = previewRect(area, orb.radius);
+    expect(r.left).toBeGreaterThanOrEqual(area.left);
+    expect(r.height / r.width).toBeCloseTo(Math.SQRT2, 5);
+    // Une part de l'orbe (0,8 rayon) reste dans l'image, à droite de la page et de l'écart.
+    expect(r.left + r.width + 32 + 0.8 * orb.radius).toBeLessThanOrEqual(area.left + area.width + 1e-6);
+    const aside = asideFor(orb, r, 1440, 0);
+    // Bord gauche de l'orbe après l'écart : 32 px à droite de la page.
+    const shifted = orb.x + (aside * 1440) / 2;
+    expect(shifted - orb.radius).toBeCloseTo(r.left + r.width + 32, 6);
+    // Écart déjà en cours : il s'ajoute ; orbe déjà assez loin : aucun écart de plus.
+    expect(asideFor(orb, r, 1440, 0.1)).toBeCloseTo(aside + 0.1, 9);
+    expect(asideFor({ x: 2000, radius: 225 }, r, 1440, 0.3)).toBe(0.3);
   });
 
   it('passages d’un document, dans l’ordre de la galaxie', () => {

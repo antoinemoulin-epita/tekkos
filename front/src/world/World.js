@@ -34,7 +34,16 @@
  *
  * Importé dynamiquement par boot/world-loader.js après le premier affichage, jamais au niveau repli.
  */
-import { Color, PerspectiveCamera, REVISION, Scene, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
+import {
+  Color,
+  PerspectiveCamera,
+  REVISION,
+  Scene,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { gsap } from 'gsap';
 import { on } from '../bridge/events.js';
@@ -54,12 +63,13 @@ import { Threads } from '../objects/Threads.js';
 import { ThresholdRing } from '../objects/ThresholdRing.js';
 import { Assets } from './assets.js';
 import { CameraRig, stationFor } from './camera-rig.js';
+import { ORB } from './layout.js';
 import { Loop } from './loop.js';
 import { PALETTE } from './palette.js';
 import { isInterfaceTarget } from './pointer.js';
 import { PostFX } from './postfx.js';
 import { mulberry32 } from './rng.js';
-import { defaultViewport, pointScale } from './screen.js';
+import { defaultViewport, pointScale, visibleHeight } from './screen.js';
 import { createSpring, JUMP_DT } from './spring.js';
 import { readStage } from './stage.js';
 
@@ -86,6 +96,9 @@ const LAZY_OBJECTS = Object.freeze({
 });
 /** Objets créés à la demande qui suivent le pointeur (en plus du prisme et de l'orbe). */
 const POINTER_OBJECTS = Object.freeze(['particlePage', 'particleText']);
+/** Vecteurs de travail de orbOnScreen(). */
+const _orbCenter = new Vector3();
+const _orbNdc = new Vector3();
 
 /**
  * @typedef {object} WorldOptions
@@ -582,6 +595,26 @@ export class World {
     void this.cameraRig.setStage(stage, { duration, immediate: now });
     if (this.frozen) this.renderFrame(0);
     return stage;
+  }
+
+  /**
+   * Orbe à l'écran, d'après la caméra courante : centre et rayon (sphère, sans le halo) en pixels CSS de la
+   * fenêtre. Sert à poser un objet à côté de l'orbe : aperçu d'un document, avec cameraRig.setAside().
+   * @returns {{x: number, y: number, radius: number} | null} null avant la création de la scène
+   */
+  orbOnScreen() {
+    if (!this.camera || !this.galaxy) return null;
+    const camera = this.camera;
+    camera.updateMatrixWorld();
+    const center = this.galaxy.object3d.getWorldPosition(_orbCenter);
+    const distance = center.distanceTo(camera.position);
+    const v = this.viewport;
+    _orbNdc.copy(center).project(camera);
+    return {
+      x: v.left + ((_orbNdc.x + 1) / 2) * v.width,
+      y: v.top + ((1 - _orbNdc.y) / 2) * v.height,
+      radius: (ORB.radius * v.height) / visibleHeight(camera, Math.max(0.05, distance)),
+    };
   }
 
   /** Recalcule tailles et rapport de pixels à partir de la fenêtre. */

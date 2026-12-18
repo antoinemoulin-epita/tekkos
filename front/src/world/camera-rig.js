@@ -18,6 +18,10 @@
  * d'autant (fitZoom) pour que l'orbe et son anneau tiennent dans la largeur ; ailleurs, rien ne change. Les
  * stations sont placées pour que l'orbe occupe environ la moitié de la hauteur de la zone.
  *
+ * Écart (`aside`, animable, ou setAside()) : la scène glisse vers la droite pour laisser la place à un objet
+ * au premier plan (aperçu d'un document, page Documents) : l'orbe sort en partie de l'image, au-delà de la
+ * borne du cadrage (MAX_SHIFT). 0 par défaut ; World.orbOnScreen() dit où est l'orbe pour le calculer.
+ *
  * Immersion : à 1, l'image est agrandie autour du centre de la scène (zoom de la caméra) : l'action remplit
  * sa zone. L'agrandissement dépend de la place (rapport largeur sur hauteur de la zone, immersionRoom) :
  * IMMERSE_ZOOM dans une zone large, presque rien dans une zone étroite (portrait, colonne de droite à
@@ -87,6 +91,8 @@ const FIT_MIN = 0.55;
 export const CENTER_STAGE = Object.freeze({ x: 0, y: 0, veil: 0, edge: -1, aspect: 16 / 9 });
 /** Décalage maximal du centre de la scène (le point visé reste dans l'image). */
 const MAX_SHIFT = 0.9;
+/** Écart maximal de la scène (aside, écran) : l'orbe peut sortir en partie de l'image, jamais en entier. */
+const MAX_ASIDE = 1.2;
 
 /**
  * Station d'une page.
@@ -134,6 +140,8 @@ const _drift = new Vector3();
 const clampShift = (v) => Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, Number.isFinite(v) ? v : 0));
 /** @param {number} v */
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+/** @param {number} v */
+const clampAside = (v) => Math.max(-MAX_ASIDE, Math.min(MAX_ASIDE, Number.isFinite(v) ? v : 0));
 
 /**
  * @param {Stage} out
@@ -173,6 +181,13 @@ export class CameraRig {
      * Sans effet en mouvement réduit.
      */
     this.immersion = 0;
+    /**
+     * Écart de la scène vers la droite (écran, −1 à 1 pour toute la largeur ; borné à ±1,2), pour laisser
+     * la place à un objet au premier plan. Animable (gsap) ou setAside() ; s'ajoute au cadrage et à frameX.
+     */
+    this.aside = 0;
+    /** @type {gsap.core.Tween | null} */
+    this._asideTween = null;
     /** @type {Stage} cadrage courant (lecture seule hors du rig) */
     this.stage = { ...CENTER_STAGE };
     /** @type {Stage} */
@@ -358,6 +373,36 @@ export class CameraRig {
   }
 
   /**
+   * Écarte la scène (aside) : l'orbe glisse vers la droite pour laisser la place à un objet au premier plan,
+   * puis revient (0). Transition douce ; saut en mouvement réduit (aucun objet n'y est montré à côté).
+   * @param {number} amount écart, en coordonnées d'écran (2 : toute la largeur ; World.orbOnScreen() aide
+   *   à le calculer)
+   * @param {{duration?: number}} [options] duration 0 : saut
+   * @returns {Promise<void>} résolue à l'arrivée ou à l'interruption
+   */
+  setAside(amount, { duration = 0.9 } = {}) {
+    gsap.killTweensOf(this, 'aside');
+    this._asideTween = null;
+    const to = clampAside(amount);
+    if (duration <= 0 || this.reducedMotion || Math.abs(this.aside - to) < 1e-4) {
+      this.aside = to;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this._asideTween = gsap.to(this, {
+        aside: to,
+        duration,
+        ease: EASES.prismOut,
+        onComplete: () => {
+          this._asideTween = null;
+          resolve();
+        },
+        onInterrupt: () => resolve(),
+      });
+    });
+  }
+
+  /**
    * Zoom de la caméra pour un niveau d'immersion, selon la place dans la zone de la scène (M10 : taille
    * finale du logo), réduit dans une zone étroite (fitZoom, même en mouvement réduit : ce n'est pas un
    * mouvement).
@@ -394,13 +439,14 @@ export class CameraRig {
   }
 
   /**
-   * Projection seule : décalage du tronc de vision (centre de la scène + frameX) et zoom d'immersion.
+   * Projection seule : décalage du tronc de vision (centre de la scène + frameX, puis l'écart) et zoom
+   * d'immersion.
    * Appelée par update(), et directement en mode carte (OrbitControls pose la caméra). La matrice n'est
    * recalculée que si une valeur change.
    */
   updateProjection() {
     const cam = this.camera;
-    const x = clampShift(this.stage.x + this.frameX);
+    const x = clampShift(this.stage.x + this.frameX) + clampAside(this.aside);
     const y = this.stage.y;
     const zoom = this.zoomFor();
     const aspect = cam.aspect;
@@ -422,6 +468,8 @@ export class CameraRig {
     this._stageTween = null;
     gsap.killTweensOf(this, 'immersion');
     this._immerseTween = null;
+    gsap.killTweensOf(this, 'aside');
+    this._asideTween = null;
   }
 
   // --- Interne ---

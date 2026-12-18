@@ -11,17 +11,21 @@
 // droite caméra-pointeur s'écartent (ressort calculé sur le processeur, comme l'orbe).
 // Couleur : chunks/page-ink.glsl (même lecture que la page nette) ; sur la cible, grains plus uniformes et,
 // si uTargetLight, éclairés par la lumière du monde comme l'orbe (normale depuis uTargetCenter).
+// Papier posé (uRest = 1, pages) : en vol, la particule est de la lumière (mélange additif) ; sur la fin de
+// son trajet (uLandSpan, en part du morph), elle devient papier : couleur posée (restColor), opaque (vOcclude :
+// alpha du mélange prémultiplié, qui masque l'orbe derrière), carrée et à la taille de sa case (vSquare) :
+// les cases se touchent, le papier n'a pas de jour. Une page posée est donc une image pleine et opaque.
 // Une boucle fixe de 8 tours (zones surlignées) ; pas de branche coûteuse.
 #include "./chunks/particle.glsl"
 #include "./chunks/warm-light.glsl"
 #include "./chunks/page-ink.glsl"
 
-#define HISTORY_LEN 48
+#define HISTORY_LEN 64
 #define MAX_RECTS 8
 
 uniform mat4 uImageMatrix;
 uniform mat4 uTargetMatrix;
-uniform vec4 uHistory[12];
+uniform vec4 uHistory[16];
 uniform float uHistoryStep;
 uniform float uAspect;        // hauteur / largeur de l'image
 uniform vec4 uWave;           // origine (u, v), durée de la vague (s), part du délai tirée au hasard
@@ -53,6 +57,13 @@ uniform float uHighlight;
 uniform vec3 uHighlightColor;
 uniform float uAlert;         // 0 à 1 : erreur (M4) : la page rougit et se froisse
 uniform vec3 uAlertColor;
+uniform float uLandSpan;      // fin du trajet (part du morph) sur laquelle une particule se révèle en papier
+uniform float uDevelop;       // retard de la révélation sur l'arrivée (s) : la page se forme en lumière
+uniform float uDepart;        // 1 : la page part (ressort vers les cibles) ; 0 : elle se forme ou repose
+uniform float uLiftSpan;      // début du trajet sur lequel une particule qui part redevient lumière
+uniform float uFlash;         // surcroît d'éclat du papier qui part (papier posé seulement)
+uniform float uOcclusion;     // opacité du papier posé (1 : masque tout ce qui est derrière)
+uniform float uMaxLand;       // côté maximal d'une case de papier posée (px CSS)
 
 attribute vec4 aColor;
 attribute vec3 aTarget;
@@ -61,6 +72,8 @@ attribute float aSeed;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vDiameter;
+varying float vOcclude;
+varying float vSquare;
 
 // Valeur du ressort il y a `delay` secondes.
 float springAt(float delay) {
@@ -129,10 +142,13 @@ void main() {
   float influence = exp(-(ang * ang) / (uPointerAngle * uPointerAngle)) * step(0.0, dot(toP, ray));
   p += perp / max(pd, 1e-4) * influence * uPointerStrength * uPointerAngle * dist * 0.55;
 
-  // Couleur de la page (image) et des grains (cible).
+  // Couleur de la page (image, en vol) et des grains (cible).
   vec3 srgb = aColor.rgb;
   float ink = pageInk(srgb);
-  vec3 imageColor = pageColor(srgb, ink);
+  // Départ : le papier se change en lumière vive qui s'apaise en chemin, au lieu de laisser des trous
+  // sombres dans la page.
+  float flash = uFlash * uDepart * (1.0 - smoothstep(0.0, 0.3, mt));
+  vec3 imageColor = flightColor(srgb, ink, flash);
   float marked = inRects(uv) * uHighlight;
   imageColor += uHighlightColor * marked * (0.09 + 0.55 * ink);
 
@@ -155,6 +171,18 @@ void main() {
   // Erreur : même éclat, teinte rouge de panne (le papier reste sombre, l'encre rougit).
   float bright = max(max(color.r, color.g), color.b);
   color = mix(color, uAlertColor * bright * 1.15, uAlert * 0.9);
+  color *= uGain;
+  // Papier : la particule arrive en lumière, puis devient la page posée (opaque) : la page se forme en
+  // lumière et se révèle en papier, par une vague nette (délai de la vague sans sa part semée, majoré de
+  // cette part : toutes les voisines sont arrivées) uDevelop secondes après l'arrivée. Bande étroite et
+  // décalée de la fin du ressort (sa traîne est lente) : une case est papier entier dès que le ressort est
+  // à 1 % de l'arrivée, jamais une trame à moitié transparente qui traîne. Au départ, la conversion est
+  // presque immédiate (uLiftSpan, avant que la particule ne bouge à l'écran) : aucun carré de papier ne
+  // vole. Sous l'erreur, le papier brunit et se déchire en partie.
+  float mOld = clamp(springAt(uWave.z * (along + uWave.w) + uDevelop), 0.0, 1.0);
+  float land = uRest * (1.0 - smoothstep(0.2 * uLandSpan, uLandSpan, mOld)) *
+    (1.0 - uDepart * smoothstep(0.0, uLiftSpan, mt));
+  color = mix(color, restColor(ink, marked, uAlert, uAlertColor), land);
 
   float alpha = uOpacity * uParticleAlpha * aColor.a;
   alpha *= 1.0 - uArrivalFade * smoothstep(0.8, 1.0, mt);
@@ -162,14 +190,21 @@ void main() {
   vec4 mv = viewMatrix * vec4(p, 1.0);
   float depth = max(-mv.z, 0.05);
   // Posée : une particule couvre sa case (l'image se lit comme une trame) ; sur la cible : grain fin.
-  float cellCss = min(uCellWorld * uPointScale / depth / max(uPixelRatio, 0.5) * uCellFill, uMaxCell);
+  // Papier posé : un carré plein (la sprite entière, diamètre + 1 px) d'un demi-pixel de plus que sa case :
+  // les cases se touchent sans jour, et le bord de la page ne déborde que d'un quart de pixel.
+  float cellPx = uCellWorld * uPointScale / depth / max(uPixelRatio, 0.5);
+  float cellCss = min(cellPx * uCellFill, uMaxCell);
   float css = mix(cellCss, uTargetSize, mt) * (1.0 + 0.6 * marked * (1.0 - mt));
+  // Le carré atteint sa case à mi-révélation : pas de jour entre les cases pendant que l'opacité monte.
+  css = mix(css, min(max(cellPx - 0.5 / max(uPixelRatio, 0.5), 0.5), uMaxLand), smoothstep(0.0, 0.5, land));
   alpha *= smoothstep(0.25, 1.0, depth);
   float diameter = particleDiameter(css, uPixelRatio, alpha);
 
-  vColor = color * uGain;
+  vColor = color;
   vAlpha = alpha;
   vDiameter = diameter;
+  vOcclude = land * uOcclusion * (1.0 - 0.45 * uAlert);
+  vSquare = smoothstep(0.0, 0.5, land);
   gl_PointSize = diameter + 1.0;
   gl_Position = projectionMatrix * mv;
 }

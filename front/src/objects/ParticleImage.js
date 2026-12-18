@@ -10,11 +10,22 @@
  * oscille doucement (phase et vitesse propres). Quand l'image est posée, la page nette (le canvas lui-même)
  * apparaît en fondu par-dessus, lue de la même façon : seule la netteté change.
  *
- * Rendu « lumière » (par défaut) : l'encre devient lumière chaude (rampe du monde), le papier presque noir ;
- * aucune teinte froide. Rendu « papier » : couleurs réelles de la page, assombries.
+ * Page posée (rest « paper », défaut d'une page) : un vrai document de studio. En vol, chaque particule est
+ * de la lumière (mélange additif : crème pâle pour le papier, or pour l'encre) ; la page se forme d'abord en
+ * lumière, puis se révèle en papier par une vague nette (DEVELOP après l'arrivée) : chaque particule devient
+ * un carré opaque à la taille de sa case, papier crème, encre sombre (bichromie chaude d'après la quantité
+ * d'encre). Au départ, elle redevient lumière avant de bouger, avec un surcroît d'éclat (FLASH). La page
+ * posée est opaque (l'orbe ne se voit plus à travers), la page nette y ajoute un bord net, une ombre portée
+ * douce et un halo chaud très léger qui la détachent de l'orbe. Une seule
+ * technique pour les deux états : mélange prémultiplié (ONE, ONE_MINUS_SRC_ALPHA), où la couleur s'ajoute et
+ * l'alpha masque ; une particule en vol a un alpha nul (additif), une particule posée un alpha plein.
+ * Rest « light » (défaut des lettres, skipBlank) : la page posée reste de la lumière, comme en vol.
+ * Rendu en vol (look) : « light » (défaut) : l'encre devient lumière chaude (rampe du monde) ; aucune teinte
+ * froide. « paper » : couleurs réelles de la page, assombries (rest « light » seulement).
  *
  * Deux appels de dessin au plus : un `Points` (toutes les particules) et un plan (la page nette, seulement
- * quand elle est visible). Aucune écoute du DOM : World transmet le pointeur (setPointer).
+ * quand elle est visible). Dessinés après tous les autres objets du monde (ordre 11 et 12, étiquettes
+ * comprises) : posée, la page est au premier plan. Aucune écoute du DOM : World transmet le pointeur.
  *
  * Qualité : colonnes par niveau (COLUMNS : 260 ultra, 200 haute, 120 basse), pas de pointeur en basse.
  * Mouvement réduit : pas de vol ; formImage() et formTargets() font un fondu (≤ 200 ms) et posent les
@@ -28,17 +39,20 @@
  * chaque fois), puis `paused = true` (le temps de l'objet ne bouge plus, l'image figée le garde).
  */
 import {
-  AdditiveBlending,
+  AddEquation,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   Color,
+  CustomBlending,
   Group,
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
   Object3D,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   Points,
   Quaternion,
@@ -46,7 +60,7 @@ import {
   Vector3,
 } from 'three';
 import vertexShader from '../shaders/particle-image.vert.glsl';
-import fragmentShader from '../shaders/particle.frag.glsl';
+import fragmentShader from '../shaders/particle-image.frag.glsl';
 import crispVertexShader from '../shaders/page-crisp.vert.glsl';
 import crispFragmentShader from '../shaders/page-crisp.frag.glsl';
 import { lightToWorld, warmRampColors } from '../world/light.js';
@@ -59,10 +73,13 @@ import { approach, easeOutCubic, linear, Ramp } from './ramp.js';
 
 /** Colonnes de la grille par niveau (lignes selon le rapport de l'image). */
 export const COLUMNS = Object.freeze({ ultra: 260, haute: 200, basse: 120, repli: 0 });
-/** Historique du ressort lu par le shader : 48 valeurs, une toutes les 1/60 s (0,78 s de retard au plus). */
-export const HISTORY_LENGTH = 48;
+/**
+ * Historique du ressort lu par le shader : 64 valeurs, une toutes les 1/60 s (1,05 s de retard au plus :
+ * vague, puis révélation du papier).
+ */
+export const HISTORY_LENGTH = 64;
 export const HISTORY_STEP = 1 / 60;
-const RING_LENGTH = 64;
+const RING_LENGTH = 80;
 /** Vague par défaut : depuis le haut de l'image, 0,6 s du premier au dernier départ, 30 % de hasard. */
 const DEFAULT_WAVE = Object.freeze({ origin: [0.5, 0], spread: 0.6, jitter: 0.3 });
 /** Réglages de rendu. */
@@ -70,14 +87,67 @@ const LOOK = Object.freeze({
   light: 0,
   paper: 1,
 });
+/** État posé : lumière (lettres) ou papier opaque (pages). */
+const REST = Object.freeze({
+  light: 0,
+  paper: 1,
+});
+/**
+ * Papier posé (valeurs sRGB, converties en linéaire par Color ; `level` : facteur linéaire). Le papier crème
+ * reste sous le seuil du bloom (luminance 0,84) : la page ne bave pas, l'encre garde son contraste.
+ */
+const PAPER = Object.freeze({
+  paper: { color: '#FFF3DD', level: 0.88 },
+  ink: { color: '#2A2018', level: 1 },
+  mark: { color: '#FFD27F', level: 0.95 },
+  /** Lumière en vol : papier crème pâle, encre or (visibles sur le fond noir, et distinctes). */
+  flightPaper: { color: '#FFEBD0', level: 0.45 },
+  flightInk: { color: '#FFC56E', level: 0.9 },
+});
+/** Part du trajet (morph) sur laquelle une particule devient papier en se posant. */
+const LAND_SPAN = 0.06;
+/** Retard du papier sur l'arrivée d'une particule (s) : la page se forme en lumière, puis se révèle. */
+const DEVELOP = 0.12;
+/** Part du trajet sur laquelle une particule qui part redevient lumière (avant de bouger à l'écran). */
+const LIFT_SPAN = 0.015;
+/** Surcroît d'éclat du papier qui part (il s'apaise sur le premier tiers du trajet). */
+const FLASH = 0.6;
+/** Côté maximal d'une case de papier posée (px CSS). */
+const MAX_LAND = 14;
+/**
+ * Opacité au-delà de laquelle le papier posé masque entièrement l'orbe : une respiration (M4, 0,86 à 1) ne
+ * le rend pas transparent ; un fondu l'assombrit un peu avant de l'effacer.
+ */
+const OCCLUSION_FULL = 0.85;
+/** Ombre portée de la page nette (largeurs de page) : décalage x, y (vers le bas), étendue, opacité. */
+const SHADOW = Object.freeze([0.012, -0.02, 0.1, 0.72]);
+/** Halo chaud autour de la page nette : couleur sRGB, éclat (linéaire), étendue (largeurs de page). */
+const HALO = Object.freeze({ color: '#FFC56E', level: 0.025, size: 0.05 });
+/** Marge du plan de la page nette autour de la page (ombre et halo), en largeurs de page. */
+const CRISP_MARGIN = 0.14;
+/**
+ * Mélange prémultiplié commun aux particules et à la page nette : la couleur s'ajoute, l'alpha masque.
+ * Alpha nul : additif (lumière) ; alpha plein : opaque (papier).
+ */
+const PREMULTIPLIED = Object.freeze({
+  transparent: true,
+  depthWrite: false,
+  blending: CustomBlending,
+  blendEquation: AddEquation,
+  blendSrc: OneFactor,
+  blendDst: OneMinusSrcAlphaFactor,
+});
+
 const INK_FLOOR = 0.06;
 const INK_FULL = 0.72;
 const PAPER_GLOW = 0.014;
 const PAPER_DIM = 0.42;
 /** Éclat global (rendu lumière) : l'encre franche reste sous le seuil du bloom (0,84). */
 const GAIN = Object.freeze({ ultra: 0.78, haute: 0.9, basse: 1.05 });
-/** Part de la page nette qui remplace les particules quand elle est visible. */
+/** Part de la page nette qui remplace les particules quand elle est visible (rendu lumière). */
 const CRISP_COVER = 1;
+/** Papier : page nette à partir de laquelle les particules (cachées dessous) ne sont plus dessinées. */
+const CRISP_HIDE = 0.985;
 /** Page nette : énergie un peu plus basse que les particules (elle couvre toute la case, pas un disque). */
 const CRISP_GAIN = 0.82;
 /** Montée et descente de la page nette (taux d'approche exponentielle). */
@@ -140,7 +210,10 @@ export class ParticleImage {
     this._aspect = 1;
     /** @type {HTMLCanvasElement | null} */
     this._source = null;
-    /** @type {{columns: number | null, look: 'light' | 'paper', skipBlank: boolean} | null} */
+    /**
+     * @type {{columns: number | null, look: 'light' | 'paper', rest: 'light' | 'paper' | null,
+     *   skipBlank: boolean} | null}
+     */
     this._sourceOptions = null;
     /** @type {{points: ArrayLike<number> | null, options: TargetOptions} | null} */
     this._targets = null;
@@ -223,14 +296,25 @@ export class ParticleImage {
         uInkFull: { value: INK_FULL },
         uPaperGlow: { value: PAPER_GLOW },
         uPaperDim: { value: PAPER_DIM },
+        uRest: { value: REST.light },
+        uPaperColor: { value: paperColor(PAPER.paper) },
+        uInkColor: { value: paperColor(PAPER.ink) },
+        uMarkColor: { value: paperColor(PAPER.mark) },
+        uFlightPaper: { value: paperColor(PAPER.flightPaper) },
+        uFlightInk: { value: paperColor(PAPER.flightInk) },
+        uLandSpan: { value: LAND_SPAN },
+        uDevelop: { value: DEVELOP },
+        uLiftSpan: { value: LIFT_SPAN },
+        uDepart: { value: 0 },
+        uFlash: { value: FLASH },
+        uOcclusion: { value: 1 },
+        uMaxLand: { value: MAX_LAND },
       },
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
+      ...PREMULTIPLIED,
     });
     this.points = new Points(new BufferGeometry(), this.material);
     this.points.frustumCulled = false;
-    this.points.renderOrder = 7;
+    this.points.renderOrder = 11;
     this.points.name = 'ParticleImage.points';
 
     const u = this.material.uniforms;
@@ -241,7 +325,12 @@ export class ParticleImage {
         uMap: { value: null },
         uOpacity: { value: 0 },
         uGain: { value: GAIN.haute * CRISP_GAIN },
+        uShadow: { value: [...SHADOW] },
+        uHaloColor: { value: paperColor(HALO) },
+        uHaloSize: { value: HALO.size },
         // Partagés avec les particules : mêmes objets, une seule mise à jour.
+        uAspect: u.uAspect,
+        uOcclusion: u.uOcclusion,
         uRects: u.uRects,
         uRectCount: u.uRectCount,
         uHighlight: u.uHighlight,
@@ -253,15 +342,19 @@ export class ParticleImage {
         uInkFull: u.uInkFull,
         uPaperGlow: u.uPaperGlow,
         uPaperDim: u.uPaperDim,
+        uRest: u.uRest,
+        uPaperColor: u.uPaperColor,
+        uInkColor: u.uInkColor,
+        uMarkColor: u.uMarkColor,
+        uFlightPaper: u.uFlightPaper,
+        uFlightInk: u.uFlightInk,
       },
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
+      ...PREMULTIPLIED,
     });
-    this.crisp = new Mesh(new PlaneGeometry(1, 1), this.crispMaterial);
+    this.crisp = new Mesh(crispGeometry(1), this.crispMaterial);
     this.crisp.matrixAutoUpdate = false;
     this.crisp.frustumCulled = false;
-    this.crisp.renderOrder = 8;
+    this.crisp.renderOrder = 12;
     this.crisp.visible = false;
     this.crisp.name = 'ParticleImage.crisp';
     /** @type {CanvasTexture | null} */
@@ -373,14 +466,17 @@ export class ParticleImage {
    * Pose la source : la grille est échantillonnée (une particule par case, couleur de son pixel). Les cibles
    * déjà posées sont réparties sur les nouvelles particules ; le morph est remis à 0 (image).
    * @param {HTMLCanvasElement} canvas page rendue (papier clair, encre sombre) ou texte (même convention)
-   * @param {{columns?: number, look?: 'light' | 'paper', skipBlank?: boolean}} [options] columns : défaut
-   *   selon le niveau ; skipBlank : ne garder que l'encre (texte court), défaut faux (page)
+   * @param {{columns?: number, look?: 'light' | 'paper', rest?: 'light' | 'paper', skipBlank?: boolean}}
+   *   [options] columns : défaut selon le niveau ; look : rendu en vol ; rest : état posé, papier opaque
+   *   (défaut d'une page) ou lumière (défaut avec skipBlank) ; skipBlank : ne garder que l'encre (texte
+   *   court), défaut faux (page)
    * @returns {{count: number, columns: number, rows: number}}
    */
-  setSource(canvas, { columns, look = 'light', skipBlank = false } = {}) {
+  setSource(canvas, { columns, look = 'light', rest, skipBlank = false } = {}) {
     this._sourceOptions = {
       columns: Number.isFinite(columns) ? /** @type {number} */ (columns) : null,
       look,
+      rest: rest === 'light' || rest === 'paper' ? rest : null,
       skipBlank,
     };
     this._source = canvas;
@@ -390,6 +486,7 @@ export class ParticleImage {
     const grid = buildGrid(pixels, c, r, { skipBlank });
     this._setGrid(grid);
     this.material.uniforms.uLook.value = LOOK[look] ?? LOOK.light;
+    this.material.uniforms.uRest.value = REST[this._sourceOptions.rest ?? (skipBlank ? 'light' : 'paper')];
     this._setTexture(canvas);
     return { count: this._count, columns: this._columns, rows: this._rows };
   }
@@ -397,11 +494,13 @@ export class ParticleImage {
   /**
    * Pose une grille déjà calculée (tests, sources sans canvas).
    * @param {import('./particle-grid.js').Grid} grid
+   * @param {{rest?: 'light' | 'paper'}} [options] état posé (défaut : lumière)
    */
-  setGrid(grid) {
+  setGrid(grid, { rest = 'light' } = {}) {
     this._source = null;
     this._sourceOptions = null;
     this._setGrid(grid);
+    this.material.uniforms.uRest.value = REST[rest] ?? REST.light;
   }
 
   /**
@@ -634,7 +733,11 @@ export class ParticleImage {
     if (this._source && this._sourceOptions && this._sourceOptions.columns === null) {
       const morph = this._spring.target;
       const options = this._sourceOptions;
-      this.setSource(this._source, { look: options.look, skipBlank: options.skipBlank });
+      this.setSource(this._source, {
+        look: options.look,
+        rest: options.rest ?? undefined,
+        skipBlank: options.skipBlank,
+      });
       this.morph = morph;
     }
   }
@@ -679,6 +782,16 @@ export class ParticleImage {
     return new Promise((resolve) => this._waiters.push({ goal, resolve }));
   }
 
+  /**
+   * Temps de repos (s) après lequel la page est révélée : en papier, la vague de révélation suit l'arrivée
+   * (part semée de la vague, puis DEVELOP) ; en lumière, l'arrivée suffit.
+   */
+  _developTime() {
+    const { spread, jitter } = this._wave;
+    const paper = this.material.uniforms.uRest.value === REST.paper;
+    return spread + HISTORY_STEP + (paper ? spread * jitter + DEVELOP : 0);
+  }
+
   /** Interrompt les attentes en cours (promesses résolues par false). */
   _fail() {
     if (this._swapGoal !== null) {
@@ -716,9 +829,15 @@ export class ParticleImage {
       this._fade.start(1, REDUCED_FADE, linear);
     }
     this._highlight.step(dt);
-    // Page nette : quand l'image est posée et que plus aucune particule ne bouge.
+    // Page nette : quand l'image est posée, que plus aucune particule ne bouge et (papier) que la page
+    // s'est révélée.
     const goal =
-      this._showCrisp && spring.target === 0 && this.settled && this._swapGoal === null && this.alert === 0
+      this._showCrisp &&
+      spring.target === 0 &&
+      this.settled &&
+      this._restTime >= this._developTime() &&
+      this._swapGoal === null &&
+      this.alert === 0
         ? 1
         : 0;
     this._crisp += (goal - this._crisp) * approach(dt, goal > this._crisp ? CRISP_IN : CRISP_OUT);
@@ -776,11 +895,17 @@ export class ParticleImage {
     const calm = this.reducedMotion ? 0 : 1;
     u.uTurbulence.value = this._turbulence * calm;
     u.uSwirl.value = 0.12 * calm;
-    u.uOpacity.value = this._opacity * this._fade.value;
+    const opacity = this._opacity * this._fade.value;
+    u.uOpacity.value = opacity;
+    u.uOcclusion.value = occlusionRatio(opacity);
     u.uHighlight.value = this._highlight.value;
+    u.uDepart.value = this._spring.target > 0.5 ? 1 : 0;
     // Erreur : la page nette s'efface à mesure que la page rougit (les particules portent l'erreur).
     const crisp = this._crisp * (1 - Math.min(1, u.uAlert.value * 2));
-    u.uParticleAlpha.value = 1 - crisp * CRISP_COVER;
+    // Papier : les particules posées sont opaques ; la page nette, opaque aussi, se pose par-dessus et les
+    // remplace quand elle est pleine (un fondu croisé laisserait voir l'orbe à mi-chemin). Lumière : fondu.
+    u.uParticleAlpha.value =
+      u.uRest.value === REST.paper ? (crisp >= CRISP_HIDE ? 0 : 1) : 1 - crisp * CRISP_COVER;
     const interactive = !this.reducedMotion && this.quality !== 'basse' && this.camera !== null;
     u.uPointerStrength.value = this._pointer.update(
       dt,
@@ -846,7 +971,7 @@ export class ParticleImage {
     this._rows = grid.rows;
     this._aspect = grid.aspect;
     this.crisp.geometry.dispose();
-    this.crisp.geometry = new PlaneGeometry(1, grid.aspect);
+    this.crisp.geometry = crispGeometry(grid.aspect);
     const u = this.material.uniforms;
     u.uAspect.value = grid.aspect;
     this._applyWave();
@@ -1011,6 +1136,31 @@ function pickSpring(config) {
   if (Number.isFinite(config?.damping)) out.damping = config.damping;
   if (Number.isFinite(config?.mass)) out.mass = config.mass;
   return out;
+}
+
+/**
+ * Couleur linéaire d'un réglage du papier (sRGB, facteur linéaire).
+ * @param {{color: string, level: number}} entry
+ */
+function paperColor({ color, level }) {
+  return new Color(color).multiplyScalar(level);
+}
+
+/**
+ * Plan de la page nette : la page (largeur 1, hauteur `aspect`) et sa marge (ombre, halo).
+ * @param {number} aspect
+ */
+function crispGeometry(aspect) {
+  return new PlaneGeometry(1 + 2 * CRISP_MARGIN, aspect + 2 * CRISP_MARGIN);
+}
+
+/**
+ * Rapport occlusion sur opacité du papier posé : l'occlusion vaut min(1, opacité / OCCLUSION_FULL).
+ * @param {number} opacity
+ */
+export function occlusionRatio(opacity) {
+  if (!(opacity > 1e-4)) return 1;
+  return Math.min(1, opacity / OCCLUSION_FULL) / opacity;
 }
 
 /** @param {number} v */
