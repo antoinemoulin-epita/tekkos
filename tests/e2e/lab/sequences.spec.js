@@ -116,9 +116,37 @@ test('mouvement réduit : m05 et m07 donnent les mêmes informations, sans vol',
   });
 });
 
-test('niveau basse : m04 annonce le ratio des particules seulement s’il dépasse 1', async ({ page }) => {
+test('m04 et m06 joués (documents en particules) : la page se forme, part, revient ; relance au milieu sans fantôme', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  // M4 : envoi simulé, réponse à 2,6 s ; la vraie page du fichier d'exemple devient particules.
+  await openLab(page, 'play=m04&seed=1&quality=haute&data=demo');
+  await page.waitForFunction(() => window.__tekkos.world.particlePage.active, null, { timeout: 8000 });
+  expect(await page.evaluate(() => window.__tekkos.world.particlePage.count)).toBeGreaterThan(20000);
+  // Relance au milieu : l'ancienne page est retirée, la nouvelle repart d'un état stable.
+  const before = await page.evaluate(() => window.__tekkos.info().stars);
+  await page.evaluate(() => window.__tekkos.play('m04'));
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.__tekkos.play('m04'));
+  // Une étoile par passage réel (42 dans les données d'exemple), toutes nées à la fin.
+  await page.waitForFunction(
+    (count) => window.__tekkos.info().stars === count + 42 && window.__tekkos.world.galaxy.birth === 1,
+    before,
+    { timeout: 10_000 },
+  );
+  await page.waitForFunction(() => !window.__tekkos.world.particlePage.active, null, { timeout: 10_000 });
+  // M6 : la page du passage naît de son étoile, puis y retourne à la fermeture (3,4 s).
+  await openLab(page, 'play=m06&seed=1&quality=haute&data=demo');
+  await page.waitForFunction(() => window.__tekkos.world.particlePage.crispness > 0.9, null, {
+    timeout: 8000,
+  });
+  await page.waitForFunction(() => !window.__tekkos.world.particlePage.active, null, { timeout: 10_000 });
+});
+
+test('niveau basse : m04 annonce le nombre exact de passages, sans note de ratio', async ({ page }) => {
   await openLab(page, 'play=m04&seed=1&quality=basse&data=demo&t=6&freeze=1');
-  // 42 passages, plafond de 800 en basse : une particule par passage, pas de note de ratio.
+  // Les particules sont la page elle-même (moins nombreuses en basse) ; les étoiles, une par passage.
   await expect(page.locator('[data-upload-counter] p').first()).toHaveText('42 passages ajoutés');
   await expect(page.locator('[data-upload-counter] p').nth(1)).toBeHidden();
 });

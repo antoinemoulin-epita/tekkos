@@ -131,27 +131,48 @@ export function maxFlashesPerSecond(times) {
 // --- Horaires des séquences (secondes de timeline, une entrée par étiquette) ---
 
 /**
- * M4 : dépôt. En direct, « envoi » et « traitement » suivent les événements de l'XHR (porte d'attente) ;
- * dans fx-lab, une progression simulée de 1,2 s et un traitement de 1 s les remplissent.
+ * M4 : dépôt. La page du fichier se forme en particules (ressort), se remplit de lumière au rythme réel de
+ * l'envoi, respire pendant le traitement, puis coule en vague vers l'orbe et se pose sur ses étoiles.
+ * En direct, « envoi » et « traitement » suivent les événements de l'XHR ; dans fx-lab, une progression
+ * simulée de 1,2 s et un traitement de 1,2 s les remplissent.
+ * Instants après la réponse (ressort « flow » de matter.js : premières arrivées vers 0,55 s, dernières vers
+ * 1,35 s avec la vague) : ondulation de l'orbe au premier impact, compteur et segment allumé quand la
+ * page est posée, segment apaisé à la fin.
  * @param {Variant} variant
  */
 export function m04Timings(variant) {
-  const appear = variant.reduced ? 0.2 : 0.35;
-  const upload = variant.reduced ? 0.6 : 1.2;
-  const processing = variant.reduced ? 0.4 : 1;
-  const dissolve = variant.reduced ? 0.2 : variant.mobile ? 1.6 : 2.4;
+  const reduced = variant.reduced;
+  const form = reduced ? 0.2 : 0.9;
+  const upload = reduced ? 0.6 : 1.2;
+  const processing = reduced ? 0.4 : 1.2;
   const apparition = 0;
-  const envoi = appear;
+  const envoi = reduced ? 0.2 : 0.55;
   const traitement = envoi + upload;
   const dissolution = traitement + processing;
-  // Les particules commencent à arriver quand la première a fini son trajet (PaperSheet : 55 % du temps).
-  const arrivee = dissolution + (variant.reduced ? 0 : dissolve * 0.55);
-  const compteur = dissolution + dissolve;
+  const arrivee = dissolution + (reduced ? 0.2 : 0.55);
+  const compteur = dissolution + (reduced ? 0.2 : 1.4);
   return {
     labels: { apparition, envoi, traitement, dissolution, arrivee, compteur },
-    durations: { appear, upload, processing, dissolve, count: variant.reduced ? 0.2 : 0.6 },
-    end: compteur + (variant.reduced ? 0.2 : 0.6),
-    froissement: { crumple: variant.reduced ? 0 : 0.9, hold: 1.2, hide: 0.4 },
+    durations: {
+      form,
+      upload,
+      processing,
+      /** Période de la respiration et du balayage pendant le traitement. */
+      breath: 1.6,
+      /** Apparition des étoiles, de la première à la dernière arrivée. */
+      birth: reduced ? 0 : 0.85,
+      /** Ondulation : du point d'impact à l'autre bout de l'orbe. */
+      ripple: reduced ? 0 : 1.7,
+      /** Segment du document allumé, puis apaisé. */
+      glow: reduced ? 0.2 : 1.1,
+      count: reduced ? 0.2 : 0.6,
+    },
+    end: dissolution + (reduced ? 0.6 : 3.2),
+    froissement: {
+      crumple: reduced ? 0 : 0.5,
+      hold: reduced ? 1.2 : 0.45,
+      fall: reduced ? 0.2 : 1.7,
+    },
   };
 }
 
@@ -196,7 +217,7 @@ export function m05Timings(variant, k) {
   }
   const mobile = variant.mobile;
   const d = {
-    condense: mobile ? 0.4 : 0.5,
+    condense: mobile ? 0.5 : 0.6,
     travel: mobile ? 0.5 : 0.8,
     shock: mobile ? 0.8 : 1,
     stagger: mobile ? 0.1 : IGNITE_STAGGER,
@@ -233,21 +254,24 @@ export function m05Timings(variant, k) {
 }
 
 /**
- * M6 : source. Vol vers l'étoile (1 s), dépliage (0,7 s), surlignage (tenu), retour à la fermeture.
+ * M6 : source. La page qui contient le passage naît de l'étoile du passage : ses particules en sortent et
+ * se posent en page (ressort « form » de matter.js : la plupart posées vers 0,45 s, repos vers 1,1 s), la
+ * page nette apparaît et le passage s'allume ; à la fermeture, la page se redissout dans son étoile.
  * @param {Variant} variant
- * @param {{hold?: number}} [options] hold : durée tenue avant le retour (fx-lab ; en direct, attente de la fermeture)
+ * @param {{hold?: number}} [options] hold : temps de lecture simulé (fx-lab) avant « retour »
  */
 export function m06Timings(variant, { hold = 1.5 } = {}) {
-  const fly = variant.reduced ? 0.2 : variant.mobile ? 0.7 : 1;
-  const unfold = variant.reduced ? 0.15 : 0.7;
-  const back = variant.reduced ? 0.2 : variant.mobile ? 0.6 : 0.9;
+  const reduced = variant.reduced;
   const vol = 0;
-  const depliage = fly;
-  const surlignage = depliage + unfold;
+  /** Départ des particules (après l'éclat de l'étoile). */
+  const launch = reduced ? 0 : 0.15;
+  const depliage = reduced ? 0.05 : launch + 0.45;
+  const surlignage = reduced ? 0.2 : launch + 1.15;
   const retour = surlignage + hold;
+  const back = reduced ? 0.2 : 1.35;
   return {
     labels: { vol, depliage, surlignage, retour },
-    durations: { fly, unfold, back, highlight: variant.reduced ? 0.15 : 0.4 },
+    durations: { launch, flare: reduced ? 0 : 0.3, highlight: reduced ? 0.15 : 0.45, back },
     end: retour + back,
   };
 }

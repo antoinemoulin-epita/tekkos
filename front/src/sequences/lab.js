@@ -127,7 +127,8 @@ async function build(world, id, fixtures, { deterministic, root, at }) {
     width: window.innerWidth,
     quality: world.quality,
   });
-  const data = await labData(id, fixtures, { deterministic });
+  // deterministic : la timeline est l'horloge des images en particules (sequences/matter.js).
+  const data = { ...(await labData(id, fixtures, { deterministic })), deterministic };
   const run = createRun({ id, world, data, variant, lab: true, root, silent: () => deterministic });
   const { timeline: tl } = await run.build();
   if (!tl) throw new Error(`Séquence ${id} non construite`);
@@ -176,8 +177,12 @@ async function labData(id, fixtures, { deterministic }) {
     case 'm03':
       return { real: realSubset(base) };
     case 'm04': {
+      // Le fichier d'exemple, comme un File choisi au dépôt : sa vraie première page devient la matière.
       const { ingest } = fixtures;
-      return deterministic ? { type: ingest.document.type, ingest } : { type: ingest.document.type };
+      const type = ingest.document.type;
+      const file = await demoFile(type);
+      const start = { type, file, title: ingest.document.title };
+      return deterministic ? { ...start, ingest } : start;
     }
     case 'm05': {
       const { retrieval } = fixtures;
@@ -204,6 +209,36 @@ async function labData(id, fixtures, { deterministic }) {
     default:
       return {};
   }
+}
+
+/** Fichiers d'exemple par type (inventés, servis par notre domaine avec le build). */
+const DEMO_FILES = Object.freeze({
+  pdf: {
+    load: () => import('../lab/fixtures/demo-page.pdf?url'),
+    name: 'guide-planning.pdf',
+    mime: 'application/pdf',
+  },
+  txt: {
+    load: () => import('../lab/fixtures/demo-note.txt?url'),
+    name: 'notes-comite.txt',
+    mime: 'text/plain',
+  },
+  docx: {
+    load: () => import('../lab/fixtures/demo-procedure.docx?url'),
+    name: 'procedure-retour.docx',
+    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  },
+});
+
+/**
+ * Fichier d'exemple d'un type, comme un File choisi au dépôt.
+ * @param {string} type
+ */
+async function demoFile(type) {
+  const fixture = DEMO_FILES[/** @type {keyof typeof DEMO_FILES} */ (type)] ?? DEMO_FILES.pdf;
+  const { default: url } = await fixture.load();
+  const bytes = await (await fetch(url)).arrayBuffer();
+  return new File([bytes], fixture.name, { type: fixture.mime });
 }
 
 /**

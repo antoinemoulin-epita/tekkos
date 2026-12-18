@@ -64,6 +64,7 @@ uniform vec3 uShockOrigin; // centre de l'onde (monde)
 uniform float uShockRadius;
 uniform float uShockWidth;
 uniform float uShockGlow;  // éclat du front de l'onde
+uniform float uShockLight; // lumière propre du front, sans coloration par distance (M4 : ondulation)
 uniform float uHitBoost;   // éclat ajouté aux étoiles du top-K
 uniform float uStarGain;   // éclat par étoile selon leur nombre (grande galaxie : moins par étoile)
 uniform float uIgnite;     // rangs allumés (1 : le premier ; fractionnaire : allumage en cours)
@@ -254,6 +255,11 @@ void main() {
   // Pendant la question, le décor recule : les étoiles portent l'information.
   light *= 1.0 - 0.5 * field * decor;
   light += front * 1.6 * uField;
+  // Ondulation (M4) : le front éclaire l'orbe sur son passage, même sans distances (grains d'orbe compris).
+  float ripple = exp(-pow((r - uShockRadius) / width, 2.0)) * uShockGlow * uShockLight
+    * (isStar * 1.2 + isBand * 0.9 + isOrb * 1.0 + isHalo * 0.3);
+  light += ripple * 1.4;
+  color = mix(color, uNearColor, clamp(ripple, 0.0, 1.0) * 0.5);
   color = mix(color, uNearColor, clamp(front, 0.0, 1.0) * 0.6);
 
   // Top-K : allumage par rang, en blanc chaud ; survol.

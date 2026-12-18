@@ -223,6 +223,7 @@ export class Galaxy {
         uShockRadius: { value: SHOCK_IDLE },
         uShockWidth: { value: 1.6 },
         uShockGlow: { value: 0 },
+        uShockLight: { value: 0 },
         uHitBoost: { value: 1.5 },
         uStarGain: { value: 1 },
         uIgnite: { value: IGNITE_ALL },
@@ -308,6 +309,18 @@ export class Galaxy {
   }
   set shockGlow(value) {
     this.material.uniforms.uShockGlow.value = value;
+  }
+
+  /**
+   * Lumière propre du front de l'onde, 0 à 1 (0 par défaut) : sans coloration par distance (`field` nul),
+   * le front éclaire aussi le décor de l'orbe sur son passage (M4 : une ondulation parcourt l'orbe depuis le
+   * point d'arrivée d'un document). Remis à 0 par clearHits().
+   */
+  get shockLight() {
+    return this.material.uniforms.uShockLight.value;
+  }
+  set shockLight(value) {
+    this.material.uniforms.uShockLight.value = Math.max(0, Number.isFinite(value) ? value : 0);
   }
 
   /** Rangs du top-K allumés : 0 aucun, K tous ; fractionnaire pendant l'allumage d'un rang. */
@@ -558,6 +571,7 @@ export class Galaxy {
     this.ignite = IGNITE_ALL;
     this.shockRadius = SHOCK_IDLE;
     this.shockGlow = 0;
+    this.shockLight = 0;
   }
 
   /**

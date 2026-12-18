@@ -333,8 +333,9 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | `tekkos:world-progress` | `boot/world-loader.js` | `ui/opening.js` (fil de M1) | `{progress}` : 0 à 1, étapes réelles du chargement du monde (détection, morceau du monde, `init()`) et progression du `LoadingManager` |
 | `tekkos:quality` | `boot/quality.js`, menu Effets | monde | `{quality, reason}` |
 | `tekkos:galaxy` | `bridge/data.js` | `Galaxy` | réponse de `galaxy_data.php` |
-| `tekkos:upload-start` | `ui/upload.js` | `m04` | `{name, size, type}` |
+| `tekkos:upload-start` | `ui/upload.js` | `m04` | `{name, size, type, mime, file, title}` : `file` est l'objet File du navigateur (rendu de la première page sans réseau) |
 | `tekkos:upload-progress` | `ui/upload.js` | `m04` | `{loaded, total}` |
+| `tekkos:document-preview` | `ui/documents-preview.js` | `sequences/documents-preview.js` | `{document_id, file, type, title}` ou `{document_id: null}` pour refermer l'aperçu |
 | `tekkos:ingested` | `ui/upload.js` | `m04`, `Galaxy` | réponse 201 de `upload.php` |
 | `tekkos:upload-error` | `ui/upload.js` | `m04` | `{code, message}` |
 | `tekkos:ask` | `ui/chat.js` | `m05` | `{question}` |
@@ -430,3 +431,4 @@ Règles serveur : `Content-Type: text/event-stream; charset=utf-8`, `Cache-Contr
 | 17/12/2026 | A | Palier 4 (fichier partagé) : C-05 complété par `chaos_status()` [PROPOSÉ] ; §4 : format JSON et codes de `/admin/status.php` ; nouvelle page `/galaxy.php` (liste HTML de la carte, filtres GET `type[]` et `q`). Demande `2026-12-17-C-etat-panne-simulee.md` |
 | 17/12/2026 | A | §6 (fichier partagé) : nouvel événement `tekkos:world-progress {progress}`, émis pendant le chargement du monde pour le fil de l'ouverture (M1) |
 | 17/12/2026 | A | §6 : événements du palier 4 côté front (`speak-word`, `speak-end`, `map-filter`, `map-focus`, `map-ready`, `map-star`) ; `speak` porte aussi `rate` |
+| 18/12/2026 | A | §6 : `upload-start` transmet aussi le fichier et le titre ; nouvel événement `tekkos:document-preview` (aperçu d'une page en particules sur la page Documents) |

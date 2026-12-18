@@ -20,7 +20,7 @@ vi.hoisted(() => {
     });
   }
 });
-import { Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { emit } from '../../front/src/bridge/events.js';
 import { gsap } from '../../front/src/sequences/gsap.js';
 import { createRun } from '../../front/src/sequences/director.js';
@@ -155,7 +155,9 @@ describe('horaires des étiquettes', () => {
   it('mouvement réduit : séquences courtes, fondus de 0,2 s au plus', () => {
     expect(m05Timings(REDUCED, 5).end).toBeLessThanOrEqual(1.2);
     expect(m07Timings(REDUCED).end).toBeLessThanOrEqual(1);
-    expect(m06Timings(REDUCED).durations.fly).toBeLessThanOrEqual(0.2);
+    expect(m06Timings(REDUCED).durations.back).toBeLessThanOrEqual(0.2);
+    expect(m06Timings(REDUCED).labels.surlignage).toBeLessThanOrEqual(0.2);
+    expect(m04Timings(REDUCED).durations.form).toBeLessThanOrEqual(0.2);
   });
 
   it('identifiants acceptés par fx-lab', () => {
@@ -168,8 +170,48 @@ describe('horaires des étiquettes', () => {
 
 // --- Timelines sur un monde de doublure ---
 
+/** Doublure d'une ParticleImage (pages et lettres en particules). */
+function fakeParticles() {
+  return {
+    active: false,
+    paused: false,
+    count: 1200,
+    columns: 40,
+    rows: 30,
+    aspect: 1.414,
+    opacity: 1,
+    morph: 0,
+    alert: 0,
+    highlight: 0,
+    turbulence: 1,
+    reset: vi.fn(function reset() {
+      this.active = false;
+      this.paused = false;
+      this.alert = 0;
+      this.opacity = 1;
+    }),
+    setSource: vi.fn(function setSource() {
+      this.active = true;
+      return { count: this.count, columns: this.columns, rows: this.rows };
+    }),
+    placeOnScreen: vi.fn(),
+    placeInWorld: vi.fn(),
+    setTargets: vi.fn(),
+    setWave: vi.fn(),
+    formImage: vi.fn(() => Promise.resolve(true)),
+    formTargets: vi.fn(() => Promise.resolve(true)),
+    showCrisp: vi.fn(),
+    highlightRect: vi.fn(() => Promise.resolve()),
+    advance: vi.fn(),
+  };
+}
+
 function fakeWorld() {
-  const galaxyObject = { updateWorldMatrix() {}, matrixWorld: null };
+  const galaxyObject = {
+    updateWorldMatrix() {},
+    matrixWorld: null,
+    getWorldPosition: (v) => v.set(0, 0, 0),
+  };
   const galaxy = {
     object3d: galaxyObject,
     hits: [],
@@ -177,6 +219,8 @@ function fakeWorld() {
     shockRadius: 0,
     shockGlow: 0,
     shockWidth: 1,
+    shockLight: 0,
+    brightness: 1,
     ignite: 99,
     birth: 1,
     threshold: 0.5,
@@ -189,6 +233,7 @@ function fakeWorld() {
       this.hits = ids;
     }),
     getStarLocalPosition: (id) => new Vector3(id % 7, 1, 2),
+    getDocumentCenter: () => new Vector3(1, 0, 0),
     opacity: 1,
     morph: 0,
     morphAssigned: 0,
@@ -245,6 +290,8 @@ function fakeWorld() {
   const objects = {
     probe,
     paper,
+    particlePage: fakeParticles(),
+    particleText: fakeParticles(),
     threads: {
       count: 0,
       opacity: 0,
@@ -294,10 +341,13 @@ function fakeWorld() {
       reset: vi.fn(),
     },
   };
+  const camera = new PerspectiveCamera(40, 1440 / 900, 0.1, 100);
+  camera.position.set(0, 0.6, 9);
   return {
     ready: true,
     quality: 'haute',
     reducedMotion: false,
+    camera,
     viewport: { left: 0, top: 0, width: 1440, height: 900 },
     galaxy,
     prism: {
@@ -397,14 +447,16 @@ describe('timelines des séquences', () => {
     }
   });
 
-  it('M5 allume exactement le top, rang par rang, et relie la copie des lettres puis la retire', async () => {
+  it('M5 allume exactement le top, rang par rang ; les lettres en particules se condensent puis se retirent', async () => {
     const data = {
       question: 'Quel délai ?',
       retrieval,
       fieldRect: { left: 10, top: 600, width: 400, height: 56 },
     };
     const { run, tl, world } = await buildRun('m05', data);
-    expect(document.querySelector('.sequence-letters')).not.toBeNull();
+    tl.seek(0.05, false);
+    expect(world.particleText.setSource).toHaveBeenCalled();
+    expect(world.particleText.formTargets).toHaveBeenCalled();
     tl.seek('ignite', false);
     expect(world.galaxy.setRetrieval).toHaveBeenCalledWith(retrieval);
     expect(world.galaxy.ignite).toBe(0);
@@ -413,7 +465,7 @@ describe('timelines des séquences', () => {
     tl.seek('threads', false);
     expect(world.galaxy.ignite).toBe(5);
     expect(world.labels.reveal).toBe(5);
-    expect(document.querySelector('.sequence-letters')).toBeNull();
+    expect(world.particleText.reset).toHaveBeenCalled();
     tl.seek(tl.duration(), false);
     expect(world.prism.state).toBe('answer');
     run.stop({ reset: 'none' });
@@ -497,60 +549,98 @@ describe('timelines des séquences', () => {
     run.stop({ reset: 'none' });
   });
 
-  it('M4 : N particules = chunk_count, ratio annoncé en basse, compteur jusqu’à N', async () => {
+  it('M4 : la vraie page coule vers ses étoiles (une par passage), compteur jusqu’à N, segment allumé', async () => {
     document.body.innerHTML = '<div id="page"><p data-lab-status></p></div>';
     const world = fakeWorld();
+    const page = world.particlePage;
     const run = createRun({
       id: 'm04',
       world,
-      data: { type: 'pdf', ingest },
-      variant: MOBILE,
+      data: {
+        type: 'pdf',
+        ingest,
+        source: { canvas: document.createElement('canvas') },
+        deterministic: true,
+      },
+      variant: FULL,
       lab: true,
       root: document.getElementById('page'),
       silent: () => true,
     });
     const { timeline: tl } = await run.build();
-    tl.seek('dissolution', false);
+    // Horloge de la timeline (fx-lab) : la page est en pause, avancée par la timeline.
+    expect(page.paused).toBe(true);
+    tl.seek(0.3, false);
+    expect(page.setSource).toHaveBeenCalled();
+    expect(page.formImage).toHaveBeenCalled();
+    expect(page.advance).toHaveBeenCalled();
+    tl.seek(tl.labels.dissolution + 0.01, false);
     expect(world.galaxy.addStars).toHaveBeenCalledWith(ingest.chunks, ingest.document, { hidden: true });
-    expect(document.querySelector('[data-upload-counter]')?.textContent).toContain(
-      'Chaque particule représente 2 passages.',
-    );
+    const [, options] = page.setTargets.mock.calls.at(-1);
+    expect(options).toMatchObject({ assign: 'reading', arrival: 'fade' });
+    expect(page.formTargets).toHaveBeenCalled();
     tl.seek('compteur', false);
     expect(document.querySelector('[data-upload-counter] p')?.textContent).toBe(
       `${ingest.chunk_count} passages ajoutés`,
     );
     expect(world.galaxy.birth).toBe(1);
+    expect(world.galaxy.focusDocument).toHaveBeenCalledWith(ingest.document.id, { duration: 0.35 });
+    tl.seek(tl.duration(), false);
+    expect(world.galaxy.shockLight).toBe(0);
+    expect(page.reset).toHaveBeenCalled();
     run.stop({ reset: 'hard' });
   });
 
-  it('M4 sans chunk_count : aucune étoile ajoutée, la feuille se résorbe', async () => {
-    const { run, tl, world } = await buildRun('m04', {
-      type: 'txt',
-      ingest: { document: ingest.document, chunk_count: null, chunks: [] },
+  it('M4 sans chunk_count : aucune étoile, la page se fond dans l’orbe, aucun nombre affiché', async () => {
+    document.body.innerHTML = '<div id="page"><p data-lab-status></p></div>';
+    const world = fakeWorld();
+    const run = createRun({
+      id: 'm04',
+      world,
+      data: {
+        type: 'txt',
+        ingest: { document: ingest.document, chunk_count: null, chunks: [] },
+        source: { canvas: document.createElement('canvas') },
+        deterministic: true,
+      },
+      variant: FULL,
+      lab: true,
+      root: document.getElementById('page'),
+      silent: () => true,
     });
+    const { timeline: tl } = await run.build();
     tl.seek(tl.duration(), false);
     expect(world.galaxy.addStars).not.toHaveBeenCalled();
-    expect(world.paper.opacity).toBe(0);
+    const [, options] = world.particlePage.setTargets.mock.calls.at(-1);
+    expect(options).toMatchObject({ space: world.galaxy.object3d, light: true, arrival: 'fade' });
+    expect(document.querySelector('[data-upload-counter]')?.hidden ?? true).toBe(true);
     run.stop({ reset: 'none' });
   });
 
-  it('M4 erreur : étiquette froissement, la feuille se froisse puis part', async () => {
-    const { run, tl, world } = await buildRun('m04', { type: 'pdf', error: { code: 'format_non_supporte' } });
+  it('M4 erreur : étiquette froissement, la page rougit puis tombe en poussière', async () => {
+    const { run, tl, world } = await buildRun('m04', {
+      type: 'pdf',
+      error: { code: 'format_non_supporte' },
+      source: { canvas: document.createElement('canvas') },
+      deterministic: true,
+    });
     expect(tl.labels.froissement).toBeTypeOf('number');
-    tl.seek(tl.labels.froissement + 0.95, false);
-    expect(world.paper.crumpled).toBe(1);
+    tl.seek(tl.labels.froissement + 0.55, false);
+    expect(world.particlePage.alert).toBeGreaterThan(0.5);
+    tl.seek(tl.labels.froissement + 1.2, false);
+    expect(world.particlePage.formTargets).toHaveBeenCalled();
     tl.seek(tl.duration(), false);
-    expect(world.paper.opacity).toBe(0);
+    expect(world.particlePage.reset).toHaveBeenCalled();
     run.stop({ reset: 'none' });
   });
 
-  it('M6 attend la fermeture du panneau, puis revient à la même pose de caméra', async () => {
+  it('M6 attend la fermeture du panneau, puis la page retourne à son étoile (caméra inchangée)', async () => {
     const world = fakeWorld();
     const before = world.cameraRig.position.clone();
     const run = createRun({
       id: 'm06',
       world,
-      data: { chunkId: retrieval.top[0].chunk_id, entry: retrieval.top[0] },
+      data: { chunkId: retrieval.top[0].chunk_id, entry: retrieval.top[0], deterministic: true },
       variant: FULL,
       lab: true,
       silent: () => true,
@@ -558,29 +648,36 @@ describe('timelines des séquences', () => {
     const { timeline: tl } = await run.build();
     tl.seek('retour', false);
     expect(tl.paused()).toBe(true);
-    expect(world.cameraRig.position.distanceTo(before)).toBeGreaterThan(1);
     run.ctx.controls.close();
     tl.seek(tl.duration(), false);
-    expect(world.pdfPage.close).toHaveBeenCalled();
+    expect(world.particlePage.formTargets).toHaveBeenCalled();
+    expect(world.particlePage.reset).toHaveBeenCalled();
+    expect(world.galaxy.highlight).toHaveBeenLastCalledWith(null);
     expect(world.cameraRig.position.distanceTo(before)).toBeLessThan(1e-6);
     run.stop({ reset: 'none' });
   });
 
-  it('M6 : l’étoile visée est au centre de l’écran, même sur une page « side » (page à gauche du panneau)', async () => {
+  it('M6 : la page naît de l’étoile du passage, se pose, puis le passage s’allume', async () => {
     const world = fakeWorld();
+    const page = world.particlePage;
     const run = createRun({
       id: 'm06',
       world,
-      data: { chunkId: retrieval.top[0].chunk_id, entry: retrieval.top[0], hold: 1.5 },
+      data: { chunkId: retrieval.top[0].chunk_id, entry: retrieval.top[0], hold: 1.5, deterministic: true },
       variant: FULL,
       lab: true,
       silent: () => true,
     });
     const { timeline: tl } = await run.build();
-    tl.seek('surlignage', false);
-    expect(world.cameraRig.frameX).toBeCloseTo(-0.6, 9);
-    tl.seek(tl.duration(), false);
-    expect(world.cameraRig.frameX).toBeCloseTo(0, 9);
+    tl.seek(tl.labels.depliage, false);
+    expect(world.galaxy.highlight).toHaveBeenCalledWith(retrieval.top[0].chunk_id);
+    const [targets, options] = page.setTargets.mock.calls[0];
+    expect(targets).toHaveLength(3);
+    expect(options).toMatchObject({ space: world.galaxy.object3d, arrival: 'fade' });
+    expect(page.formImage).toHaveBeenCalled();
+    expect(page.showCrisp).toHaveBeenCalledWith(true);
+    tl.seek(tl.labels.surlignage + 0.01, false);
+    expect(page.highlightRect).toHaveBeenCalled();
     run.stop({ reset: 'none' });
   });
 

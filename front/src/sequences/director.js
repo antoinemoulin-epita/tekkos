@@ -33,6 +33,7 @@ import { getQuality } from '../boot/quality.js';
 import { gsap } from './gsap.js';
 import { isNotFound, retireObjects } from './helpers.js';
 import { SEQUENCES } from './index.js';
+import { startDocumentsPreview } from './documents-preview.js';
 import { chunkDocuments, startMapPage } from './map-page.js';
 import { syncFinalSources } from './m05-question.js';
 import { EMPTY_SAMPLE, sample } from './sample.js';
@@ -42,14 +43,25 @@ import { chooseVariant, MOBILE_MAX_WIDTH } from './timing.js';
 /** Objets à préparer (shaders compilés) en arrivant sur une page. */
 const PAGE_OBJECTS = Object.freeze({
   home: ['paper', 'probe', 'threads', 'capsule'],
-  chat: ['probe', 'threads', 'capsule', 'labels', 'thresholdRing', 'fracture'],
-  documents: ['paper'],
+  chat: [
+    'probe',
+    'threads',
+    'capsule',
+    'labels',
+    'thresholdRing',
+    'fracture',
+    'particleText',
+    'particlePage',
+  ],
+  documents: ['particlePage'],
   map: ['logoStars', 'mapLabels'],
 });
 /** Séquences qui se posent sur l'état laissé par la précédente (pas de remise à zéro de la galaxie). */
 const OVERLAYS = Object.freeze(['m08', 'm09', 'm10']);
 /** Actions de l'utilisateur qui terminent M3 (le vol est décoratif). */
 const INPUT_EVENTS = Object.freeze(['pointerdown', 'keydown', 'wheel', 'touchstart']);
+/** Attente maximale de la fin de la condensation avant de passer à M7 (ms, règle des 800 ms). */
+const INFO_DELAY_MS = 700;
 /** Durée de la mise en avant d'une étoile après le survol d'une citation. */
 const CITATION_HIGHLIGHT = 1.6;
 
@@ -246,6 +258,10 @@ export function createDirector(world) {
   let chunkDocs = new Map();
   /** @type {(() => void) | null} arrêt de la carte côté monde */
   let stopMap = null;
+  /** Passages à M7 en attente de la fin de la condensation (séquence M5 vers données). */
+  const handoffs = new WeakMap();
+  /** @type {(() => void) | null} arrêt de l'aperçu de la page Documents */
+  let stopPreview = null;
   /** Point de dépôt du dernier glisser-déposer (pour placer la feuille de M4 sous le curseur). */
   let lastDrop = { x: 0, y: 0, at: -Infinity };
   /** @type {gsap.core.Tween | null} */
@@ -327,7 +343,7 @@ export function createDirector(world) {
     mark(id, 'running');
     if (id === 'm05') {
       run.ctx.controls.notFound = (retrieval) => {
-        if (current === run) play('m07', { retrieval, continued: true }, { handoff: true });
+        if (current === run) handToNotFound(run, { retrieval, continued: true });
       };
     }
     run.play().catch(() => {
@@ -335,6 +351,30 @@ export function createDirector(world) {
       if (current === run) run.stop({ reset: 'soft' });
     });
     return run;
+  }
+
+  /**
+   * « Introuvable » pendant la question : M7 prend la suite de la sonde, une fois les lettres condensées
+   * (0,6 s au plus après l'envoi ; l'HTML affiche déjà le message).
+   * @param {ReturnType<typeof createRun>} run séquence M5 en cours
+   * @param {any} data
+   */
+  function handToNotFound(run, data) {
+    const left = Number(run.ctx.controls.condenseLeft?.() ?? 0);
+    // Données les plus complètes reçues pendant l'attente (retrieval, puis notfound).
+    const pending = handoffs.get(run) ?? {};
+    Object.assign(pending, data);
+    const go = () => {
+      handoffs.delete(run);
+      if (current === run && !run.stopped) play('m07', pending, { handoff: true });
+    };
+    if (!(left > 0.02)) {
+      go();
+      return;
+    }
+    if (handoffs.has(run)) return;
+    handoffs.set(run, pending);
+    setTimeout(go, Math.min(INFO_DELAY_MS, left * 1000));
   }
 
   /** Termine la séquence en cours sur son état final stable. */
@@ -372,7 +412,7 @@ export function createDirector(world) {
       remember(detail);
       // Introuvable annoncé dès retrieval : M7 prend la suite de la sonde, sans attendre notfound.
       if (isNotFound(detail) && current?.id === 'm05' && !current.stopped) {
-        play('m07', { retrieval: detail, continued: true }, { handoff: true });
+        handToNotFound(current, { retrieval: detail, continued: true });
       }
     }),
     on('answer-done', (detail) => {
@@ -385,11 +425,9 @@ export function createDirector(world) {
       remember(detail);
       if (current?.id === 'm07' && !current.stopped) return;
       const continued = current?.id === 'm05' && !current.stopped;
-      play(
-        'm07',
-        { retrieval: lastRetrieval ?? detail, notfound: detail, continued },
-        { handoff: continued },
-      );
+      const data = { retrieval: lastRetrieval ?? detail, notfound: detail, continued };
+      if (continued) handToNotFound(/** @type {any} */ (current), data);
+      else play('m07', data);
     }),
     on('error', (detail) => {
       if (detail?.source !== 'chat' || current?.id !== 'm05' || current.stopped) return;
@@ -410,8 +448,9 @@ export function createDirector(world) {
       });
     }),
     on('source-open', ({ chunk_id: chunkId } = {}) => {
+      // Sans étoile (passages pas encore dans la galaxie), la page naît de l'orbe.
       const entry = known.get(Number(chunkId));
-      if (!entry || !world.galaxy.getStarPosition(Number(chunkId))) return;
+      if (!entry) return;
       // Une seule chose spectaculaire : la question en cours saute à son état final.
       if (current && current.id !== 'm06') finishCurrent();
       play('m06', { chunkId: Number(chunkId), entry }, { handoff: true });
@@ -433,9 +472,15 @@ export function createDirector(world) {
     }),
     on('upload-start', (detail = {}) => {
       const point = performance.now() - lastDrop.at < 2000 ? { x: lastDrop.x, y: lastDrop.y } : undefined;
-      play('m04', { type: detail.type, point });
+      // Le fichier choisi (File) : sa première page est rendue dans le navigateur, sans réseau.
+      play('m04', { type: detail.type, point, file: detail.file, title: detail.title });
     }),
     on('ingested', (response) => {
+      // Passages du nouveau document : l'aperçu de la page Documents part de ses étoiles.
+      const docId = Number(response?.document?.id);
+      if (Number.isFinite(docId) && Array.isArray(response?.chunks)) {
+        for (const c of response.chunks) if (Number.isFinite(c?.chunk_id)) chunkDocs.set(c.chunk_id, docId);
+      }
       if (current?.id === 'm04' && !current.stopped) return;
       // Dépôt sans séquence (monde prêt pendant l'envoi) : étoiles posées en place.
       if (canPlay() && Array.isArray(response?.chunks) && response?.document) {
@@ -445,6 +490,8 @@ export function createDirector(world) {
     on('navigate', ({ page: next, from } = {}) => {
       stopMap?.();
       stopMap = null;
+      stopPreview?.();
+      stopPreview = null;
       current?.stop({ reset: 'hard' });
       current = null;
       stopStory();
@@ -483,6 +530,14 @@ export function createDirector(world) {
     if (names && canPlay()) world.prepare(names).catch(() => {});
     if (name === 'home') startHome();
     if (name === 'map') startMap();
+    if (name === 'documents' && canPlay()) {
+      stopPreview?.();
+      stopPreview = startDocumentsPreview(world, {
+        busy: () => current?.id === 'm04' && !current.stopped,
+        chunkDocs: () => chunkDocs,
+        root,
+      });
+    }
   }
 
   // --- M10 : carte (orbite libre, filtres, centrage), la finale est une séquence (m10) ---
@@ -655,6 +710,8 @@ export function createDirector(world) {
       current = null;
       stopMap?.();
       stopMap = null;
+      stopPreview?.();
+      stopPreview = null;
       if (world.mapMode && !world.disposed) world.exitMapMode();
       stopStory();
       flushKeeps();

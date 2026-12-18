@@ -2,14 +2,16 @@
  * M5 : la question (palier 2, le cœur). THE_PLAN §6 M5.
  *
  * Étiquettes : condense, travel, shock, ignite, threads, capsule, answer.
- * 1. condense : les lettres d'une copie visuelle de la question (SplitText, jamais le champ lui-même)
- *    se détachent et se condensent en sonde ;
- * 2. travel : la sonde file vers la galaxie, la caméra avance ; sans `retrieval`, la sonde pulse en attente
- *    (porte d'attente, 15 s au plus, puis état d'erreur) ;
+ * 1. condense : une copie visuelle de la question (lettres rendues dans un canvas avec la police du site,
+ *    jamais le champ lui-même) devient matière : chaque lettre est faite de particules (world.particleText)
+ *    posées sur le texte du champ ; elles se condensent en ressort (vague de gauche à droite, élan,
+ *    léger dépassement) en un petit globe, qui passe le relais à la sonde ;
+ * 2. travel : la sonde file vers la galaxie sur un ressort (élan, arrivée qui se pose), la caméra recule ;
+ *    sans `retrieval`, la sonde pulse en attente (porte d'attente, 15 s au plus, puis état d'erreur) ;
  * 3. shock : une onde part de la sonde et colore chaque étoile selon sa distance réelle ;
  * 4. ignite : les K étoiles du top s'allument une à une par distance croissante (0,12 s), étiquettes ;
- * 5. threads : fils de la sonde aux K étoiles ;
- * 6. capsule : les fils refluent en une capsule (le prompt) qui rejoint le prisme ;
+ * 5. threads : fils de la sonde aux K étoiles (tracés en ressort) ;
+ * 6. capsule : les fils refluent en une capsule (le prompt) qui éclot en ressort et rejoint le prisme ;
  * 7. answer : le prisme s'illumine ; les fils restent en filigrane pour relier les citations aux étoiles.
  *
  * Règle des 800 ms : la réponse HTML ne dépend jamais de la séquence (ui/chat.js écrit seul). Quand
@@ -17,8 +19,10 @@
  * 800 ms après (catchUpScale) ; le premier morceau de réponse accélère de même la fin de la séquence.
  * Immersion (cameraRig.immersion) : de « shock » à « threads », la caméra se rapproche (l'onde, l'allumage
  * et les fils remplissent la zone de la scène), puis revient pendant la capsule.
- * Variantes : mouvement réduit (pas de vol de caméra ni de trajet, couleurs posées en 0,2 s, mêmes
- * informations) ; mobile (≤ 819 px : plus courte, caméra plus reculée, sonde au-dessus du prisme) ; basse (pas d'étiquettes 3D,
+ * Ressorts : courbes de matter.js (springEase) pour la sonde, les fils et la capsule ; ressort propre de
+ * ParticleImage pour les lettres (horloge de la timeline dans fx-lab : createMatterClock).
+ * Variantes : mouvement réduit (pas de lettres en particules, de vol de caméra ni de trajet, couleurs
+ * posées en 0,2 s, mêmes informations) ; mobile (≤ 819 px : plus courte, caméra plus reculée, sonde au-dessus du prisme) ; basse (pas d'étiquettes 3D,
  * fils simplifiés : géré par les objets).
  *
  * Critères d'acceptation (THE_PLAN §6 M5) :
@@ -29,7 +33,11 @@
  * - question multi-documents : les étoiles du top sont prises dans toutes les constellations.
  */
 import { Vector3 } from 'three';
-import { EASES, gsap, SplitText } from './gsap.js';
+import { fibonacciSphere } from '../objects/particle-grid.js';
+import { letterRect, typesetQuestion } from '../objects/page-source.js';
+import { SPRING_PRESETS } from '../world/spring.js';
+import { screenToWorld } from '../world/screen.js';
+import { EASES, gsap } from './gsap.js';
 import {
   addGate,
   applyPose,
@@ -44,6 +52,7 @@ import {
   stationPose,
   topTargets,
 } from './helpers.js';
+import { createMatterClock, springEase, SPRINGS } from './matter.js';
 import { catchUpScale, INFO_BUDGET, m05Timings, rankTop, RETRIEVAL_TIMEOUT_MS } from './timing.js';
 
 export const meta = Object.freeze({
@@ -61,6 +70,48 @@ const CONDENSE_DEPTH = 4.5;
 const ANSWER_BUDGET = 1.6;
 /** Opacité des fils et de la sonde une fois la réponse partie (liens citation et étoile). */
 const RESIDUAL = 0.35;
+/** Taille des lettres dans le canvas de la question (finesse des particules). */
+const LETTER_FONT = 72;
+/** Particules par pixel CSS de largeur de texte (environ 1,5 px par particule). */
+const LETTER_PITCH = 1.5;
+/** Rayon du globe où les lettres se condensent (unités du monde, à la profondeur du plan). */
+const LETTER_GLOBE = 0.15;
+/** Délai maximal de la mise en lettres (police déjà chargée : quelques millisecondes). */
+const LETTERS_TIMEOUT_MS = 250;
+const GLOBE_TILT = /** @type {[number, number]} */ ([0.32, 0.38]);
+const TRAVEL = springEase(SPRINGS.travel);
+const POP = springEase(SPRINGS.pop);
+
+/**
+ * Lettres de la question rendues avant la timeline (police du site), 250 ms au plus ; `retrieval` reçu
+ * pendant ce temps est gardé pour build().
+ * @param {SequenceContext} ctx
+ */
+export async function prepare(ctx) {
+  const early = { retrieval: null };
+  ctx.state = { ...(ctx.state ?? {}), early, letters: null };
+  // Avant la timeline : la condensation n'a pas commencé (M7 attendra qu'elle soit finie).
+  const condense = m05Timings(ctx.variant, 0).durations.condense;
+  const askedAt = performance.now();
+  ctx.controls.condenseLeft = () => Math.max(0, condense + 0.05 - (performance.now() - askedAt) / 1000);
+  if (!ctx.data.retrieval) {
+    ctx.listen('retrieval', (detail) => {
+      early.retrieval ??= detail;
+    });
+  }
+  const text = cleanQuestion(ctx.data.question);
+  if (ctx.variant.reduced || !text || typeof document === 'undefined') return;
+  const box = textBox(ctx);
+  const scale = box.fontSize / LETTER_FONT;
+  const job = typesetQuestion(text, {
+    fontSize: LETTER_FONT,
+    maxWidth: Math.max(200, box.width / scale),
+    maxLines: 3,
+  }).catch(() => null);
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), LETTERS_TIMEOUT_MS));
+  const canvas = await Promise.race([job, timeout]);
+  if (canvas) ctx.state.letters = { canvas, box };
+}
 
 /**
  * @typedef {import('./director.js').SequenceContext} SequenceContext
@@ -89,6 +140,12 @@ export function build(ctx) {
   if ('thresholdRing' in world.lazyObjects()) world.thresholdRing.reset();
   probe.reset();
   galaxy.clearHits();
+  const letters = world.particleText;
+  gsap.killTweensOf(letters);
+  letters.reset();
+  const clock = createMatterClock(tl, [letters], { deterministic: Boolean(data.deterministic) });
+  const prepared = ctx.state?.letters ?? null;
+  const early = ctx.state?.early ?? { retrieval: null };
 
   const state = {
     /** @type {any} */
@@ -126,6 +183,10 @@ export function build(ctx) {
         probe.showAt(rest);
         probe.opacity = 0;
         state.start.copy(rest);
+      } else if (prepared) {
+        // Relais : les lettres se condensent en globe au centre du texte, la sonde y naîtra.
+        probe.showAt(state.start);
+        probe.opacity = 0;
       } else {
         probe.condenseFrom(rect, { depth: CONDENSE_DEPTH, duration: 0 });
         probe.condense = 0;
@@ -142,6 +203,8 @@ export function build(ctx) {
       { opacity: 1, duration: d.condense, ease: 'none', immediateRender: false },
       0,
     );
+  } else if (prepared) {
+    condenseLetters(tl, ctx, { clock, letters, prepared, state, duration: d.condense });
   } else {
     tl.fromTo(
       probe,
@@ -149,7 +212,6 @@ export function build(ctx) {
       { condense: 1, duration: d.condense, ease: EASES.prismOut, immediateRender: false },
       t0.condense,
     );
-    flyLetters(tl, ctx, rect, data.question, d.condense);
   }
 
   // --- travel ---
@@ -163,7 +225,7 @@ export function build(ctx) {
       {
         k: 1,
         duration: d.travel,
-        ease: 'power2.inOut',
+        ease: TRAVEL.ease,
         immediateRender: false,
         onStart: () => arcControl(state.start, rest, 0.25, ctrl),
         onUpdate: () => bezierPoint(probe.center, state.start, ctrl, rest, travel.k),
@@ -230,6 +292,7 @@ export function build(ctx) {
     tl.pause();
     probe.setWaiting(false);
     probe.fadeOut(0.5);
+    letters.reset();
     threads.fadeOut(0.3);
     labels.fadeOut(0.3);
     capsule.reset();
@@ -237,9 +300,14 @@ export function build(ctx) {
     prism.glow = 0;
   };
   ctx.controls.isWaiting = () => gate.waiting;
+  // Introuvable : le régisseur passe à M7 quand les lettres ont fini de se condenser en sonde.
+  ctx.controls.condenseLeft = () =>
+    prepared && !variant.reduced ? Math.max(0, t0.travel + 0.05 - tl.time()) : 0;
 
   if (data.retrieval) {
     append(data.retrieval);
+  } else if (early.retrieval) {
+    append(early.retrieval);
   } else {
     ctx.bus
       .once('retrieval', { timeout: RETRIEVAL_TIMEOUT_MS, signal: ctx.signal })
@@ -248,6 +316,7 @@ export function build(ctx) {
         if (error?.name !== 'AbortError') ctx.controls.fail?.();
       });
   }
+  clock.finalize(Math.max(tl.duration(), d.condense + 0.2));
   ctx.listen('token', onAnswer);
   ctx.listen('answer-done', onDone);
   ctx.state = state;
@@ -383,9 +452,10 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
           {
             p: 1,
             duration: d.draw,
-            ease: 'power2.out',
+            ease: POP.ease,
             immediateRender: false,
-            onUpdate: () => threads.setProgress(i, strand.p),
+            // Le ressort dépasse un peu : le fil s'arrête à l'étoile (pas au-delà).
+            onUpdate: () => threads.setProgress(i, Math.min(1, strand.p)),
           },
           L.threads + i * d.drawStagger,
         );
@@ -424,14 +494,14 @@ function appendPhase2(tl, ctx, { T, ranked, items, retrieval, state, rest }) {
     tl.fromTo(
       capsule,
       { opacity: 0, scale: 0.2 },
-      { opacity: 1, scale: 1, duration: d.capsuleShow, ease: 'power2.out', immediateRender: false },
+      { opacity: 1, scale: 1, duration: d.capsuleShow + 0.1, ease: POP.ease, immediateRender: false },
       showAt,
     );
     tl.to(capsule, { glow: 0.6, duration: d.capsuleShow + 0.2, ease: 'power1.out' }, showAt);
     tl.fromTo(
       capsule,
       { travel: 0 },
-      { travel: 1, duration: d.capsuleMove, ease: 'power2.inOut', immediateRender: false },
+      { travel: 1, duration: d.capsuleMove, ease: TRAVEL.ease, immediateRender: false },
       showAt + d.capsuleShow * 0.5,
     );
     // Absorption : un seul éclat (≤ 3 flashs par seconde avec l'impulsion du prisme qui suit).
@@ -472,70 +542,98 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-/**
- * Lettres de la question : copie visuelle posée sur le champ (aria-hidden), découpée par SplitText ; les
- * lettres se détachent vers le centre (là où la sonde se condense), puis la copie est retirée (revert).
- * @param {gsap.core.Timeline} tl
- * @param {SequenceContext} ctx
- * @param {{left: number, top: number, width: number, height: number}} rect
- * @param {string} question
- * @param {number} duration
- */
-function flyLetters(tl, ctx, rect, question, duration) {
-  const text = String(question ?? '')
+/** @param {unknown} question */
+function cleanQuestion(question) {
+  return String(question ?? '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 140);
-  if (!text || typeof document === 'undefined') return;
-  const copy = document.createElement('div');
-  copy.setAttribute('aria-hidden', 'true');
-  copy.className = 'sequence-letters';
-  copy.textContent = text;
-  const s = copy.style;
-  s.left = `${rect.left}px`;
-  s.top = `${rect.top}px`;
-  s.width = `${rect.width}px`;
-  s.minHeight = `${rect.height}px`;
+}
+
+/**
+ * Boîte du texte du champ (pixels CSS) et taille de sa police : rembourrage et bordure retirés du
+ * rectangle du champ ; sans champ (fx-lab), rectangle par défaut.
+ * @param {SequenceContext} ctx
+ * @returns {{left: number, top: number, width: number, height: number, fontSize: number}}
+ */
+function textBox(ctx) {
+  const rect = ctx.data.fieldRect ?? defaultFieldRect(ctx.world.viewport);
   const field = ctx.data.field;
+  let fontSize = 16;
+  let padX = 12;
+  let padY = 10;
   if (field instanceof HTMLElement) {
     const cs = getComputedStyle(field);
-    s.font = cs.font;
-    s.letterSpacing = cs.letterSpacing;
-    s.padding = cs.padding;
-    s.lineHeight = cs.lineHeight;
+    fontSize = parseFloat(cs.fontSize) || fontSize;
+    padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0);
+    padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0);
+  } else {
+    fontSize = Math.max(16, Math.min(22, rect.height * 0.36));
   }
-  document.body.append(copy);
-  const split = SplitText.create(copy, { type: 'chars', aria: 'none' });
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  const chars = /** @type {HTMLElement[]} */ (split.chars);
-  const offsets = chars.map((char) => {
-    const r = char.getBoundingClientRect();
-    return { x: cx - (r.left + r.width / 2), y: cy - (r.top + r.height / 2) };
-  });
-  const cleanup = () => {
-    split.revert();
-    copy.remove();
+  return {
+    left: rect.left + padX,
+    top: rect.top + padY,
+    width: Math.max(40, rect.width - padX * 2),
+    height: Math.max(fontSize, rect.height - padY * 2),
+    fontSize,
   };
-  ctx.cleanup(cleanup);
-  const each = duration * 0.7;
-  const stagger = chars.length > 1 ? (duration - each) / (chars.length - 1) : 0;
-  tl.fromTo(
-    chars,
-    { x: 0, y: 0, opacity: 1, scale: 1 },
-    {
-      x: (i) => offsets[i].x,
-      y: (i) => offsets[i].y,
-      opacity: 0,
-      scale: 0.3,
-      duration: each,
-      ease: 'power2.in',
-      stagger,
-      immediateRender: false,
-    },
-    0,
+}
+
+/**
+ * Condensation des lettres : la question en particules (une lettre = des dizaines de grains) posée sur le
+ * texte du champ, qui se condense en ressort en un petit globe ; la sonde naît dans le globe et prend le
+ * relais (fondu croisé) avant de partir.
+ * @param {gsap.core.Timeline} tl
+ * @param {SequenceContext} ctx
+ * @param {{clock: import('./matter.js').MatterClock, letters: any, prepared: {canvas: HTMLCanvasElement,
+ *   box: ReturnType<typeof textBox>}, state: any, duration: number}} options
+ */
+function condenseLetters(tl, ctx, { clock, letters, prepared, state, duration }) {
+  const { world } = ctx;
+  const { canvas, box } = prepared;
+  const scale = box.fontSize / LETTER_FONT;
+  const rect = letterRect(
+    { left: box.left, top: box.top, width: canvas.width * scale, height: canvas.height * scale },
+    box.fontSize,
   );
-  tl.call(cleanup, undefined, duration + 0.01);
+  // letterRect ajoute la marge du canvas : le canvas mesure déjà texte + marge, on la retire d'abord.
+  const pad = box.fontSize * 0.35;
+  rect.width -= pad * 2;
+  rect.height -= pad * 2;
+  screenToWorld(
+    world.camera,
+    world.viewport,
+    rect.left + rect.width / 2,
+    rect.top + rect.height / 2,
+    CONDENSE_DEPTH,
+    state.start,
+  );
+  const probe = world.probe;
+  clock.at(0, () => {
+    letters.setSource(canvas, { columns: Math.round(rect.width / LETTER_PITCH), skipBlank: true });
+    letters.placeOnScreen(rect, CONDENSE_DEPTH);
+    letters.setTargets(
+      fibonacciSphere(letters.count, {
+        radius: LETTER_GLOBE,
+        center: state.start.toArray(),
+        tilt: GLOBE_TILT,
+      }),
+      { size: 1.1, glow: 1, gain: 0.3, wobble: 0.014 },
+    );
+    letters.setWave({ origin: [0, 0.5], spread: 0.32, jitter: 0.3 });
+    letters.opacity = 1;
+  });
+  clock.at(0.04, () => void letters.formTargets(SPRING_PRESETS.snappy));
+  // Relais : la sonde s'allume dans le globe pendant que les lettres s'y éteignent.
+  const relay = duration * 0.62;
+  tl.fromTo(
+    probe,
+    { opacity: 0 },
+    { opacity: 1, duration: duration - relay, ease: 'power1.out', immediateRender: false },
+    relay,
+  );
+  tl.to(letters, { opacity: 0, duration: duration - relay, ease: 'power1.in' }, relay);
+  clock.at(duration + 0.02, () => letters.reset());
 }
 
 /**

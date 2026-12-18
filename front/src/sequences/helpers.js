@@ -330,6 +330,16 @@ export function retireObjects(world, { soft = true, keep = [] } = {}) {
   if (has('paper')) soft ? world.paper.hide(0.25) : world.paper.reset();
   if (has('thresholdRing')) soft ? world.thresholdRing.fadeOut(0.25) : world.thresholdRing.reset();
   if (has('pdfPage')) soft ? world.pdfPage.close() : world.pdfPage.reset();
+  // Images en particules (pages, lettres) : fondu court puis retrait ; la séquence suivante qui les
+  // reprend arrête ce fondu (gsap.killTweensOf) avant de poser sa source.
+  for (const name of ['particlePage', 'particleText']) {
+    if (!has(name)) continue;
+    const image = world[name];
+    gsap.killTweensOf(image);
+    if (soft && image.active) {
+      gsap.to(image, { opacity: 0, duration: 0.25, ease: 'power1.in', onComplete: () => image.reset() });
+    } else image.reset();
+  }
   if (!keep.includes('galaxy')) {
     world.galaxy.clearHits();
     world.galaxy.birth = 1;

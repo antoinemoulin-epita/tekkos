@@ -169,7 +169,9 @@ describe('dépôt par XHR', () => {
     );
     expect(root.querySelector('[data-document-id="5"]')).not.toBeNull();
     expect(seen.map(([n]) => n)).toEqual(['upload-start', 'upload-progress', 'ingested']);
-    expect(seen[0][1]).toMatchObject({ name: 'procedure.txt', type: 'txt' });
+    expect(seen[0][1]).toMatchObject({ name: 'procedure.txt', type: 'txt', title: 'Mon titre' });
+    // Le File lui-même part avec l'événement : M4 rend sa première page dans le navigateur.
+    expect(seen[0][1].file).toBeInstanceOf(File);
     stop();
     unmount();
   });

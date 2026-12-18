@@ -6,13 +6,16 @@
  * - glisser-déposer sur toute la fenêtre, avec une surcouche (Échap l'efface) ; le champ fichier et le bouton
  *   restent utilisables au clavier ; un seul fichier à la fois ;
  * - machine d'états : inactif, envoi, traitement, succès, erreur, annulation ;
- * - événements tekkos:upload-start, upload-progress, ingested, upload-error (CONTRACTS §6) ;
+ * - événements tekkos:upload-start (avec le File choisi : M4 en rend la première page), upload-progress,
+ *   ingested, upload-error (CONTRACTS §6) ;
+ * - survol de la liste : aperçu du document en particules (ui/documents-preview.js) ;
  * - barre <progress> HTML ; message « Document « X » ajouté. N passages ajoutés. » ; liste HTML rechargée
  *   sans rechargement de la page (fragment de /documents.php, rendu et échappé par le serveur).
  */
 import { emit } from '../bridge/events.js';
 import { csrfToken } from '../bridge/csrf.js';
 import { registerPage } from '../bridge/pages.js';
+import { mountDocumentsPreview } from './documents-preview.js';
 import { el } from './dom.js';
 import { formatInteger, formatPercent } from './format.js';
 import { errorFromBody, humanError } from './messages.js';
@@ -306,11 +309,15 @@ export function mountUpload(root, { createXhr, fetchImpl } = {}) {
     if (progress) progress.value = 0;
     if (percent) percent.textContent = formatPercent(0);
     machine.send('start');
+    // Le File lui-même : le monde rend sa première page dans le navigateur (M4), sans réseau.
+    const title = String(data.get('title') ?? '').trim();
     emit('upload-start', {
       name: file.name,
       size: file.size,
       type: typeFromName(file.name),
       mime: file.type,
+      file,
+      title: title || file.name,
     });
 
     const current = sendUpload(data, {
@@ -447,4 +454,11 @@ export function mountUpload(root, { createXhr, fetchImpl } = {}) {
   };
 }
 
-registerPage('documents', (root) => mountUpload(root));
+registerPage('documents', (root) => {
+  const unmountUpload = mountUpload(root);
+  const unmountPreview = mountDocumentsPreview(root);
+  return () => {
+    unmountUpload();
+    unmountPreview();
+  };
+});
