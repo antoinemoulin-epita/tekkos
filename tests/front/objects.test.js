@@ -1,7 +1,7 @@
 // Objets 3D testés par leur logique, sans WebGL : création, API publique, dispose() des ressources.
 import { describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera } from 'three';
-import { DUST_COUNT, Galaxy } from '../../front/src/objects/Galaxy.js';
+import { DUST_COUNT, Galaxy, NEBULA_CAP, ORB_COUNT } from '../../front/src/objects/Galaxy.js';
 import { PARTICLE_COUNT, Prism } from '../../front/src/objects/Prism.js';
 import {
   EDGE_FALLOFF,
@@ -25,13 +25,16 @@ describe('Galaxy', () => {
     }
     expect(galaxy.count).toBe(demo.stars.length);
     expect(galaxy.documents).toHaveLength(20);
-    // étoiles + ancres de document + nébuleuses + poussière (haute : 11 000)
+    // étoiles + ancres de document + nébuleuses + filaments de poussière + orbe, toujours un seul Points
     const kinds = Array.from(geometry.getAttribute('aKind').array);
     const count = (kind) => kinds.filter((k) => k === kind).length;
     expect(count(0)).toBe(demo.stars.length);
     expect(count(1)).toBe(20);
-    expect(count(3)).toBe(DUST_COUNT.haute);
-    expect(count(2)).toBeGreaterThan(5000);
+    expect(count(2)).toBeGreaterThan(20000);
+    expect(count(2)).toBeLessThanOrEqual(NEBULA_CAP.haute);
+    expect(count(3)).toBeGreaterThan(1000);
+    expect(count(3)).toBeLessThanOrEqual(DUST_COUNT.haute);
+    expect(count(4)).toBe(ORB_COUNT.haute);
     expect(geometry.getAttribute('position').count).toBe(kinds.length);
     expect(geometry.getAttribute('aDist').array[0]).toBe(1);
   });
@@ -49,7 +52,14 @@ describe('Galaxy', () => {
     const firstStar = demo.stars.find((s) => galaxy.layout.index.get(s.chunk_id) === 0);
     const rank = galaxy.documents.findIndex((d) => d.id === firstStar.document_id);
     expect(doc[0]).toBe(rank);
-    expect(doc[kind.length - 1]).toBe(-1);
+    // Poussière et orbe : aucun document, ni teinte de type.
+    const type = geometry.getAttribute('aType').array;
+    for (let i = 0; i < kind.length; i++) {
+      if (kind[i] >= 3) {
+        expect(doc[i]).toBe(-1);
+        expect(type[i]).toBe(3);
+      }
+    }
     // Le nombre de grains de décor ne change pas le nombre d'étoiles annoncé.
     galaxy.setQuality('ultra');
     expect(galaxy.count).toBe(demo.stars.length);

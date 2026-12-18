@@ -2,26 +2,31 @@
  * Galaxie (THE_PLAN §3.1, §4.6) : une étoile par passage, une constellation par document, en particules fines
  * et nettes. Un seul `Points`, donc un seul appel de dessin.
  *
- * - Les documents forment un disque épais et incliné autour du prisme (world/layout.js) ; chacun a sa forme
- *   (coquille, disque, anneau, nuage, petite spirale), son orientation, sa densité de poussière et une taille
- *   qui suit √n. Ses étoiles réelles (une par passage) sont des points plus brillants et un peu plus grands,
- *   légèrement teintés par le type (pdf ambre, docx violet, txt turquoise) ; une nébuleuse de grains neutres,
- *   bien plus fins et plus faibles, dessine la forme.
- * - Une poussière ambiante neutre et très faible (dont deux bras spiraux dans le plan des documents) donne de
- *   la profondeur.
+ * - Les documents forment un disque épais et incliné autour du prisme (world/layout.js), sans qu'aucune
+ *   nébuleuse n'entre dans une autre ; chacun a sa forme (coquille, ellipsoïde, tore épais, forme lobée, deux
+ *   lobes : des surfaces lisibles sous tous les angles), son orientation et une taille qui suit √n.
+ * - Même facture que le prisme : chaque nébuleuse est dessinée par la densité de milliers de grains très fins
+ *   tirés sur sa surface ; vus de profil ils brillent, vus de face ils s'éteignent, donc la silhouette est
+ *   blanche et nette, l'intérieur presque vide et bleu-vert (palette du prisme), avec une respiration lente.
+ * - Étoiles réelles (une par passage) : points nets de 2 à 3 px, un peu plus brillants que les grains,
+ *   légèrement teintés par le type (pdf ambre, docx violet, txt turquoise).
+ * - Poussière : filaments doux qui relient chaque nébuleuse à sa voisine. Cadre : un grand orbe de grains très
+ *   fins et très faibles (silhouette seule) englobe la galaxie et le prisme.
+ * - Profondeur : fondu atmosphérique, le décor lointain est plus faible et plus froid ; le prisme reste le
+ *   sujet.
  * - La galaxie se balance lentement autour de l'axe vertical (quelques degrés) : la composition reste la même
  *   d'une visite à l'autre, aucun document ne vient se placer devant le prisme.
- * Règle « tout ce qui est montré est vrai » : nébuleuses et poussière sont gris bleuté, jamais colorées par
- * le type, jamais comptées ; le nombre d'étoiles colorées est exactement le nombre de passages affichés.
- * - Fondu de profondeur : les points lointains s'effacent.
+ * Règle « tout ce qui est montré est vrai » : nébuleuses, poussière et orbe restent dans la palette neutre du
+ * prisme (blanc, bleu-vert), jamais colorés par le type, jamais comptés ; le nombre d'étoiles colorées est
+ * exactement le nombre de passages affichés.
  * - Entrée : reveal() fait converger les points vers leur place (World l'appelle à la création).
  *
  * Mélange additif, depthWrite faux ; le matériau reste rangé parmi les objets opaques (WebGLState applique le
  * mélange additif quand même hors NormalBlending).
  *
- * Ordre du tampon : [étoiles réelles | ancres des documents | nébuleuses | poussière]. L'indice d'une étoile
- * réelle est celui de layout.index (chunk_id vers indice). Les ancres (centres des documents) ne sont pas
- * dessinées : elles gardent la place des marques d'arrivée de M4.
+ * Ordre du tampon : [étoiles réelles | ancres des documents | nébuleuses | poussière | orbe]. L'indice d'une
+ * étoile réelle est celui de layout.index (chunk_id vers indice). Les ancres (centres des documents) ne sont
+ * pas dessinées : elles gardent la place des marques d'arrivée de M4.
  *
  * Palier 2 :
  * - M4 : addStars() ajoute les étoiles d'un document déposé sans recalculer les autres ; `birth` les
@@ -55,43 +60,65 @@ import {
 } from 'three';
 import vertexShader from '../shaders/galaxy.vert.glsl';
 import fragmentShader from '../shaders/galaxy.frag.glsl';
-import { DUST_TYPE, dustField, layoutConstellations, layoutDocument, nebulaPoints } from '../world/layout.js';
+import {
+  DUST_TYPE,
+  dustFilaments,
+  layoutConstellations,
+  layoutDocument,
+  nebulaPoints,
+  orbPoints,
+  orbRadius,
+} from '../world/layout.js';
 import { PALETTE } from '../world/palette.js';
 import { hash01, mulberry32 } from '../world/rng.js';
 import { easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
-/** Poussière ambiante par niveau. */
-export const DUST_COUNT = Object.freeze({ ultra: 16000, haute: 11000, basse: 4000, repli: 0 });
-/** Grains de nébuleuse d'un document de n passages : (BASE + PER_SQRT × √n) × échelle du niveau. */
-const NEBULA = Object.freeze({ base: 260, perSqrt: 130 });
-const NEBULA_SCALE = Object.freeze({ ultra: 1.5, haute: 1, basse: 0.4, repli: 0 });
+/** Plafond des grains de poussière (filaments entre nébuleuses) par niveau, et grains par unité de longueur. */
+export const DUST_COUNT = Object.freeze({ ultra: 13000, haute: 9000, basse: 3500, repli: 0 });
+const DUST_PER_UNIT = Object.freeze({ ultra: 320, haute: 220, basse: 90, repli: 0 });
+/** Grains de l'orbe qui englobe la scène. */
+export const ORB_COUNT = Object.freeze({ ultra: 36000, haute: 26000, basse: 9000, repli: 0 });
+/**
+ * Grains de nébuleuse d'un document de rayon R : (BASE + PER_RADIUS × R) × densité × échelle du niveau. Le
+ * nombre suit le rayon (donc le contour) : la silhouette garde la même finesse quelle que soit la taille.
+ */
+const NEBULA = Object.freeze({ base: 500, perRadius: 4600 });
+const NEBULA_SCALE = Object.freeze({ ultra: 1.4, haute: 1, basse: 0.4, repli: 0 });
 /** Plafond des grains de nébuleuse (toutes constellations) : au-delà, chaque nébuleuse est réduite d'autant. */
-export const NEBULA_CAP = Object.freeze({ ultra: 50000, haute: 30000, basse: 9000, repli: 0 });
+export const NEBULA_CAP = Object.freeze({ ultra: 135000, haute: 96000, basse: 38000, repli: 0 });
 const STAR_CAP = Object.freeze({ ultra: 20000, haute: 20000, basse: 8000, repli: 0 });
 /**
- * Apparence par niveau : multiplicateur des diamètres, éclat des étoiles, éclat du décor (nébuleuses et
- * poussière). Plus de grains en ultra : chacun un peu moins lumineux. La basse rend sans post-traitement.
+ * Apparence par niveau : multiplicateur des diamètres, éclat des étoiles, éclat du décor (nébuleuses,
+ * poussière, orbe). Plus de grains en ultra : chacun un peu moins lumineux. La basse rend sans post-traitement.
  */
 const LOOK = Object.freeze({
-  ultra: { size: 1, gain: 1.2, decor: 0.8 },
-  haute: { size: 1, gain: 1.2, decor: 1 },
-  basse: { size: 1.08, gain: 1.35, decor: 1.5 },
+  ultra: { size: 1, gain: 1.15, decor: 0.72 },
+  haute: { size: 1, gain: 1.15, decor: 1 },
+  basse: { size: 1.08, gain: 1.3, decor: 1.4 },
 });
 /** Diamètres de base (pixels CSS, à la profondeur de référence). */
 const SIZE_STAR = 2.2;
-const SIZE_NEBULA = 0.95;
-const SIZE_DUST = 1.0;
+const SIZE_NEBULA = 1.0;
+const SIZE_DUST = 0.95;
+const SIZE_ORB = 0.9;
 /** Profondeur où les diamètres valent leur valeur de base (station d'accueil : la galaxie à ~15 unités). */
 const REF_DEPTH = 16;
-/** Fondu de profondeur : pleine lumière avant, 16 % au-delà de la fin. */
-const FADE = Object.freeze({ near: 14, far: 44 });
+/**
+ * Fondu atmosphérique : profondeur comptée depuis le centre de la galaxie (le prisme), pleine lumière avant
+ * `near`, décor lointain le plus faible et le plus froid après `far`.
+ */
+const FADE = Object.freeze({ near: -1.5, far: 9 });
+/** Palette du décor : celle du prisme (bleu-vert des faces, blanc des arêtes) et un bleu-vert profond au loin. */
+const DECOR_FACE = '#16a09c';
+const DECOR_RIM = '#f1f7ff';
+const DECOR_DEEP = '#0d4f63';
 /** Codes de nature des points (attribut aKind du shader). */
-const KIND = Object.freeze({ star: 0, anchor: 1, nebula: 2, dust: 3 });
+const KIND = Object.freeze({ star: 0, anchor: 1, nebula: 2, dust: 3, orb: 4 });
 /** Durée de l'entrée (s). */
 const REVEAL_DURATION = 1.4;
 /** Balancement lent de toute la galaxie autour de l'axe vertical : amplitude (radians), pulsation (rad/s). */
 const SWAY = Object.freeze({ amplitude: 0.1, rate: 0.035 });
-const DUST_SEED = 0x7e5c0;
+const ORB_SEED = 0x7e5c0;
 /** Rayon d'onde « au repos » : au-delà de toute étoile, la coloration par distance s'applique partout. */
 const SHOCK_IDLE = 1e4;
 /** Seuil par défaut (RAG_MAX_DISTANCE de CONTRACTS C-01) tant qu'aucune question n'a été posée. */
@@ -129,7 +156,6 @@ export class Galaxy {
     /** @type {GalaxyLayout} */
     this.layout = layoutConstellations(null);
     this._data = null;
-    this._dust = null;
     /** @type {number[]} top-K courant, dans l'ordre des rangs (rang = indice + 1) */
     this._hits = [];
     /** @type {Map<number, number>} chunk_id vers rang (1..K) */
@@ -190,6 +216,9 @@ export class Galaxy {
         },
         uStarColor: { value: new Color(PALETTE.text) },
         uDustColor: { value: new Color('#8a9bc4') },
+        uFaceColor: { value: new Color(DECOR_FACE) },
+        uRimColor: { value: new Color(DECOR_RIM) },
+        uDeepColor: { value: new Color(DECOR_DEEP) },
         uFarColor: { value: new Color(PALETTE.cold) },
         uNearColor: { value: new Color(PALETTE.answer) },
       },
@@ -827,7 +856,6 @@ export class Galaxy {
   setQuality(level) {
     if (level === this.quality) return;
     this.quality = level;
-    this._dust = null;
     this._applyLook();
     this._rebuild();
   }
@@ -883,7 +911,7 @@ export class Galaxy {
   _append(document, list) {
     const layout = this.layout;
     const rank = layout.documents.filter((d) => d.id < document.id).length;
-    const doc = layoutDocument(document, rank, list);
+    const doc = layoutDocument(document, rank, list, layout.documents);
     const n = doc.chunkIds.length;
     const count = layout.count + n;
     const positions = new Float32Array(count * 3);
@@ -1053,17 +1081,20 @@ export class Galaxy {
 
   _buildGeometry() {
     const layout = this.layout;
-    const dustCount = DUST_COUNT[this.quality] ?? DUST_COUNT.haute;
-    if (!this._dust || this._dust.seeds.length !== dustCount) {
-      // Graine fixe : le fond est le même pour tout le monde et à chaque visite.
-      this._dust = dustField(dustCount, mulberry32(DUST_SEED));
-    }
     const nebulae = this._nebulae();
     const nebulaCount = nebulae.reduce((sum, n) => sum + n.seeds.length, 0);
+    // Poussière et orbe : graines fixes, le décor est le même pour tout le monde et à chaque visite.
+    const dust = dustFilaments(layout.documents, {
+      perUnit: DUST_PER_UNIT[this.quality] ?? DUST_PER_UNIT.haute,
+      cap: DUST_COUNT[this.quality] ?? DUST_COUNT.haute,
+    });
+    const dustCount = dust.seeds.length;
+    const orbCount = ORB_COUNT[this.quality] ?? ORB_COUNT.haute;
+    const orb = orbPoints(orbCount, orbRadius(layout.documents.length), mulberry32(ORB_SEED));
     const stars = layout.count;
     const anchors = layout.documents.length;
-    const total = stars + anchors + nebulaCount + dustCount;
-    this._decorCount = nebulaCount + dustCount;
+    const total = stars + anchors + nebulaCount + dustCount + orbCount;
+    this._decorCount = nebulaCount + dustCount + orbCount;
 
     const position = new Float32Array(total * 3);
     const normal = new Float32Array(total * 3);
@@ -1085,7 +1116,7 @@ export class Galaxy {
     const docIndex = this._starDocuments();
     for (let i = 0; i < stars; i++) {
       aDoc[i] = docIndex[i];
-      aSize[i] = SIZE_STAR * (0.85 + 0.3 * fract(layout.seeds[i] * 3.7));
+      aSize[i] = SIZE_STAR * (0.88 + 0.24 * fract(layout.seeds[i] * 3.7));
     }
 
     layout.documents.forEach((doc, k) => {
@@ -1106,16 +1137,25 @@ export class Galaxy {
       aType.fill(layout.documents[k].typeCode, w, w + n);
       aKind.fill(KIND.nebula, w, w + n);
       aDoc.fill(k, w, w + n);
-      for (let i = w; i < w + n; i++) aSize[i] = SIZE_NEBULA * (0.8 + 0.45 * aSeed[i]);
+      for (let i = w; i < w + n; i++) aSize[i] = SIZE_NEBULA * (0.8 + 0.4 * aSeed[i]);
       w += n;
     });
 
-    position.set(this._dust.positions, w * 3);
-    aSeed.set(this._dust.seeds, w);
+    position.set(dust.positions, w * 3);
+    aSeed.set(dust.seeds, w);
+    aType.fill(DUST_TYPE, w, w + dustCount);
+    aKind.fill(KIND.dust, w, w + dustCount);
+    aDoc.fill(-1, w, w + dustCount);
+    for (let i = w; i < w + dustCount; i++) aSize[i] = SIZE_DUST * (0.8 + 0.4 * aSeed[i]);
+    w += dustCount;
+
+    position.set(orb.positions, w * 3);
+    normal.set(orb.normals, w * 3);
+    aSeed.set(orb.seeds, w);
     aType.fill(DUST_TYPE, w);
-    aKind.fill(KIND.dust, w);
+    aKind.fill(KIND.orb, w);
     aDoc.fill(-1, w);
-    for (let i = w; i < total; i++) aSize[i] = SIZE_DUST * (0.6 + 0.8 * aSeed[i]);
+    for (let i = w; i < total; i++) aSize[i] = SIZE_ORB * (0.85 + 0.3 * aSeed[i]);
 
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(position, 3));
@@ -1156,10 +1196,9 @@ export class Galaxy {
     const scale = NEBULA_SCALE[this.quality] ?? NEBULA_SCALE.haute;
     const cap = NEBULA_CAP[this.quality] ?? NEBULA_CAP.haute;
     const docs = this.layout.documents;
-    // Densité de poussière propre à chaque document (forme semée par l'id, layout.js).
+    // Nombre de grains selon le rayon (contour) et la densité propre à chaque document (layout.js).
     const wanted = docs.map(
-      (d) =>
-        (NEBULA.base + NEBULA.perSqrt * Math.sqrt(Math.max(1, d.stars))) * scale * (d.shape.density ?? 1),
+      (d) => (NEBULA.base + NEBULA.perRadius * d.shape.radius) * scale * (d.shape.density ?? 1),
     );
     const sum = wanted.reduce((a, b) => a + b, 0);
     const ratio = sum > cap ? cap / sum : 1;
