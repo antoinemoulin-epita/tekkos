@@ -13,6 +13,12 @@
  * Les données viennent des fixtures de lab/fixtures/ (inventées, annoncées comme exemples).
  */
 import { Vector3 } from 'three';
+import { fibonacciSphere } from '../objects/particle-grid.js';
+import { renderDocumentPage, SOURCE_WIDTH, typesetQuestion } from '../objects/page-source.js';
+import { ORB } from '../world/layout.js';
+import { isInterfaceTarget } from '../world/pointer.js';
+import { screenToWorld } from '../world/screen.js';
+import { SPRING_PRESETS } from '../world/spring.js';
 
 /**
  * @typedef {import('../world/World.js').World} World
@@ -23,7 +29,15 @@ import { Vector3 } from 'three';
  * @property {{state?: string, glow?: number}} [prism]
  * @property {{opacity?: number, brightness?: number, field?: number}} [galaxy]
  * @property {Array<keyof Fixtures>} [fixtures] fixtures chargées avant setup
- * @property {(world: World, fixtures: Fixtures) => (void | Promise<void>)} [setup] état des objets du palier 2
+ * @property {(world: World, fixtures: Fixtures, options: PresetOptions) => (void | Promise<void>)} [setup]
+ *   état des objets du palier 2
+ */
+
+/**
+ * @typedef {object} PresetOptions
+ * @property {number} t instant demandé (s) : les démos à ressort (page-globe, question-lettres) simulent
+ *   leur script jusqu'à cet instant
+ * @property {boolean} freeze image figée : la démo s'arrête à t (objet en pause) ; sinon elle continue
  */
 
 /** Point fixe de la sonde dans les préréglages (entre la caméra « lab-probe » et la galaxie). */
@@ -301,6 +315,38 @@ export const PRESETS = Object.freeze({
     },
   },
 
+  // --- Documents en particules (ParticleImage, ressort) ---
+  'page-globe': {
+    title:
+      'Document en particules : la page coule en ressort dans l’orbe puis revient (maintenir le pointeur : globe)',
+    station: 'home',
+    setup: (world, _fixtures, options) => pageDemo(world, 'pdf', options),
+  },
+  'page-texte': {
+    title: 'Page TXT en particules (mise en page du texte), page nette posée, passage surligné',
+    station: 'home',
+    setup: (world, _fixtures, options) => pageStill(world, 'txt', options),
+  },
+  'page-docx': {
+    title: 'Page DOCX lue dans le navigateur (zip, deflate), en particules',
+    station: 'home',
+    setup: (world, _fixtures, options) => pageStill(world, 'docx', options),
+  },
+  'page-erreur': {
+    title: 'M4 · dépôt refusé : la page en particules rougit et se froisse',
+    station: 'home',
+    setup: async (world, _fixtures, options) => {
+      await pageStill(world, 'pdf', options);
+      world.particlePage.highlightRect(null, { duration: 0 });
+      world.particlePage.alert = 0.85;
+    },
+  },
+  'question-lettres': {
+    title: 'M5 · la question en lettres de particules qui se condensent en sonde (ressort)',
+    station: 'chat',
+    setup: (world, _fixtures, options) => questionDemo(world, options),
+  },
+
   // --- Mesure : tous les objets actifs en même temps (pire cas pour les budgets §4.8) ---
   charge: {
     title: 'Budget · onde + top-K + fils + étiquettes + capsule + anneau + feuille',
@@ -365,10 +411,11 @@ export function presetId(id) {
  * créés sont d'abord remis à zéro, et la galaxie retrouve ses données de référence.
  * @param {World} world
  * @param {string} id
- * @param {{immediate?: boolean}} [options]
+ * @param {{immediate?: boolean, t?: number, freeze?: boolean}} [options] t et freeze : pour les démos à
+ *   ressort (état simulé à l'instant t)
  * @returns {Promise<Preset>}
  */
-export async function applyPreset(world, id, { immediate = true } = {}) {
+export async function applyPreset(world, id, { immediate = true, t = 0, freeze = false } = {}) {
   const preset = PRESETS[presetId(id)];
   resetObjects(world);
   world.cameraRig.goTo(preset.station, { immediate });
@@ -383,9 +430,17 @@ export async function applyPreset(world, id, { immediate = true } = {}) {
     world.cameraRig.update(0, world.loop?.motionTime ?? 0);
     world.camera.updateMatrixWorld();
     const fixtures = await loadFixtures(preset.fixtures ?? []);
-    await preset.setup(world, fixtures);
+    await preset.setup(world, fixtures, { t, freeze });
   }
   return preset;
+}
+
+/** Arrête la démo en cours (script, écoute du pointeur) : démontage de fx-lab, autre préréglage. */
+export function stopPresetDemo() {
+  demo.script?.();
+  demo.pointer?.();
+  demo.script = null;
+  demo.pointer = null;
 }
 
 /**
@@ -408,6 +463,7 @@ export async function loadFixtures(names) {
 
 /** @param {World} world */
 function resetObjects(world) {
+  stopPresetDemo();
   if (world.mapMode) world.exitMapMode();
   const created = world.lazyObjects();
   if ('mapLabels' in created) world.mapLabels.clear();
@@ -424,6 +480,8 @@ function resetObjects(world) {
   if ('labels' in created) world.labels.clear();
   if ('pdfPage' in created) world.pdfPage.reset();
   if ('thresholdRing' in created) world.thresholdRing.reset();
+  if ('particlePage' in created) world.particlePage.reset();
+  if ('particleText' in created) world.particleText.reset();
   if (labGalaxy) world.galaxy.setData(labGalaxy);
   world.galaxy.clearHits();
   world.prism.setState('idle');
@@ -496,4 +554,242 @@ function waitFor(condition, timeout) {
     };
     check();
   });
+}
+
+// --- Démos à ressort (ParticleImage) ---
+
+/** Arrêts de la démo en cours : son script (étapes à l'heure) et l'écoute du pointeur. */
+const demo = {
+  /** @type {(() => void) | null} */
+  script: null,
+  /** @type {(() => void) | null} */
+  pointer: null,
+};
+
+/** Question d'exemple (contrat de maintenance des fixtures). */
+export const SAMPLE_QUESTION = 'Quel est le délai d’intervention prévu au contrat de maintenance ?';
+/** Inclinaison de l'axe du globe (spirale de Fibonacci) : pôle « haut » vers la lumière. */
+const GLOBE_TILT = /** @type {[number, number]} */ ([0.32, 0.38]);
+/** Fixtures de documents (fichiers d'exemple, chargés comme un fichier choisi au dépôt). */
+const DOCUMENT_FIXTURES = Object.freeze({
+  pdf: {
+    load: () => import('./fixtures/demo-page.pdf?url'),
+    name: 'guide-planning.pdf',
+    mime: 'application/pdf',
+    title: 'Exemple · Guide de démarrage du logiciel de planning',
+  },
+  txt: {
+    load: () => import('./fixtures/demo-note.txt?url'),
+    name: 'notes-comite.txt',
+    mime: 'text/plain',
+    title: 'Exemple · Notes de réunion du comité de direction',
+  },
+  docx: {
+    load: () => import('./fixtures/demo-procedure.docx?url'),
+    name: 'procedure-retour.docx',
+    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    title: 'Exemple · Procédure de retour produit',
+  },
+});
+
+/**
+ * Fichier d'exemple, comme un File choisi au dépôt (même chemin de code que le vrai dépôt).
+ * @param {'pdf' | 'txt' | 'docx'} type
+ */
+async function fixtureFile(type) {
+  const fixture = DOCUMENT_FIXTURES[type];
+  const { default: url } = await fixture.load();
+  const bytes = await (await fetch(url)).arrayBuffer();
+  return { file: new File([bytes], fixture.name, { type: fixture.mime }), title: fixture.title };
+}
+
+/**
+ * Rectangle de la page dans les démos : à gauche de l'orbe, sur les trois quarts de la hauteur.
+ * @param {World} world
+ */
+function pageRect(world) {
+  const v = world.viewport;
+  return {
+    left: v.left + v.width * 0.06,
+    top: v.top + v.height * 0.235,
+    width: v.width * 0.3,
+    height: v.height * 0.65,
+  };
+}
+
+/**
+ * Page d'un document posée à gauche, cibles sur l'orbe (repère de la galaxie : elles suivent sa rotation).
+ * @param {World} world
+ * @param {'pdf' | 'txt' | 'docx'} type
+ */
+async function placeDocument(world, type) {
+  const page = world.particlePage;
+  const { file, title } = await fixtureFile(type);
+  const source = await renderDocumentPage(
+    { file, title },
+    { width: SOURCE_WIDTH[world.quality] ?? SOURCE_WIDTH.haute },
+  );
+  if (!source) return page;
+  page.setSource(source.canvas);
+  page.placeOnScreen(pageRect(world), 6);
+  page.setTargets(fibonacciSphere(page.count, { radius: ORB.radius * 1.012, tilt: GLOBE_TILT }), {
+    space: world.galaxy.object3d,
+    light: true,
+  });
+  page.showCrisp(true);
+  return page;
+}
+
+/**
+ * page-globe : la page se dissout en ressort dans l'orbe (vague du haut vers le bas), puis revient et la page
+ * nette apparaît quand tout est posé. Cycle de 8 s ; maintenir le pointeur forme le globe.
+ * @param {World} world
+ * @param {'pdf' | 'txt' | 'docx'} type
+ * @param {PresetOptions} options
+ */
+async function pageDemo(world, type, options) {
+  const page = await placeDocument(world, type);
+  if (!page.active) return;
+  runScript(
+    page,
+    [
+      [0, () => page.formTargets()],
+      [3.4, () => page.formImage()],
+    ],
+    { ...options, loop: 8 },
+  );
+  holdToForm(page);
+}
+
+/**
+ * page-texte, page-docx : la page posée, nette (déjà en place à t = 0), avec une bande surlignée en haut de
+ * la page, comme un passage cité (M6). Maintenir le pointeur forme le globe.
+ * @param {World} world
+ * @param {'pdf' | 'txt' | 'docx'} type
+ * @param {PresetOptions} options
+ */
+async function pageStill(world, type, options) {
+  const page = await placeDocument(world, type);
+  if (!page.active) return;
+  page.highlightRect([0.08, 0.205, 0.92, 0.262], { duration: 0 });
+  // Page déjà posée et nette, puis l'instant demandé (aucune étape à jouer).
+  page.advance(2);
+  runScript(page, [], { ...options, loop: 0 });
+  holdToForm(page);
+}
+
+/**
+ * question-lettres : la question en lettres de particules à la place du champ, qui se condensent en sonde
+ * (petit globe) puis se reforment. Cycle de 5 s ; maintenir le pointeur condense.
+ * @param {World} world
+ * @param {PresetOptions} options
+ */
+async function questionDemo(world, options) {
+  const letters = world.particleText;
+  const v = world.viewport;
+  const rect = {
+    left: v.left + v.width * 0.28,
+    top: v.top + v.height * 0.78,
+    width: v.width * 0.44,
+    height: v.height * 0.08,
+  };
+  const canvas = await typesetQuestion(SAMPLE_QUESTION, { fontSize: 72, maxWidth: 3000 });
+  // Environ 1,5 px CSS par particule : les lettres restent lisibles.
+  letters.setSource(canvas, { columns: Math.round(rect.width / 1.5), skipBlank: true });
+  letters.placeOnScreen(rect, 4.5);
+  const center = screenToWorld(
+    world.camera,
+    v,
+    v.left + v.width * 0.5,
+    v.top + v.height * 0.4,
+    7,
+    new Vector3(),
+  );
+  letters.setTargets(
+    fibonacciSphere(letters.count, { radius: 0.15, center: center.toArray(), tilt: GLOBE_TILT }),
+    {
+      size: 1.1,
+      glow: 1,
+      gain: 0.3,
+      wobble: 0.014,
+    },
+  );
+  letters.setWave({ origin: [0, 0.5], spread: 0.5, jitter: 0.3 });
+  runScript(
+    letters,
+    [
+      [0.1, () => letters.formTargets(SPRING_PRESETS.snappy)],
+      [3, () => letters.formImage()],
+    ],
+    { ...options, loop: 5 },
+  );
+  holdToForm(letters);
+}
+
+/**
+ * Script d'une démo : étapes [instant, action], répétées toutes les `loop` secondes (0 : une fois).
+ * L'état à l'instant t est simulé par pas fixes (object.advance) : même image à chaque capture. Figé :
+ * l'objet reste en pause à t. Joué : les étapes suivantes partent à l'heure (horloge du navigateur).
+ * @param {import('../objects/ParticleImage.js').ParticleImage} object
+ * @param {Array<[number, () => void]>} steps
+ * @param {PresetOptions & {loop: number}} options
+ */
+function runScript(object, steps, { t, freeze, loop }) {
+  const count = steps.length;
+  const at = (/** @type {number} */ n) => Math.floor(n / count) * (loop > 0 ? loop : 0) + steps[n % count][0];
+  const last = loop > 0 ? Infinity : count;
+  let next = 0;
+  let time = 0;
+  while (count > 0 && next < last && at(next) <= t) {
+    object.advance(at(next) - time);
+    time = at(next);
+    steps[next % count][1]();
+    next++;
+  }
+  object.advance(Math.max(0, t - time));
+  if (freeze) {
+    object.paused = true;
+    return;
+  }
+  if (count === 0 || next >= last) return;
+  const start = performance.now() - t * 1000;
+  const timer = setInterval(() => {
+    const now = (performance.now() - start) / 1000;
+    while (next < last && at(next) <= now) {
+      steps[next % count][1]();
+      next++;
+    }
+    if (next >= last) clearInterval(timer);
+  }, 20);
+  demo.script = () => clearInterval(timer);
+}
+
+/**
+ * Maintenir le pointeur (hors interface) forme les cibles ; relâcher reforme l'image. La première pression
+ * arrête le script de la démo.
+ * @param {import('../objects/ParticleImage.js').ParticleImage} object
+ */
+function holdToForm(object) {
+  let holding = false;
+  const down = (/** @type {PointerEvent} */ event) => {
+    if (event.button !== 0 || isInterfaceTarget(event.target)) return;
+    demo.script?.();
+    demo.script = null;
+    holding = true;
+    object.paused = false;
+    void object.formTargets();
+  };
+  const up = () => {
+    if (!holding) return;
+    holding = false;
+    void object.formImage();
+  };
+  window.addEventListener('pointerdown', down);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+  demo.pointer = () => {
+    window.removeEventListener('pointerdown', down);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+  };
 }

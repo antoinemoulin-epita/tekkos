@@ -195,3 +195,60 @@ test('mouvement réduit : m09 et m10 en fondus courts, mêmes étapes', async ({
     mask: [page.locator('[data-lab-status]')],
   });
 });
+
+/**
+ * Documents en particules (ParticleImage, ressort) : préréglages fx-lab figés à quelques instants du script
+ * de la démo (état simulé par pas fixes, donc reproductible), et budget d'appels de dessin (≤ 60).
+ */
+const PARTICLE_PRESETS = /** @type {Array<[string, number[]]>} */ ([
+  ['page-globe', [0, 0.6, 2.5, 6]],
+  ['question-lettres', [0, 0.5, 1.5]],
+  ['page-texte', [0]],
+  ['page-docx', [0]],
+  ['page-erreur', [0]],
+]);
+
+for (const [id, times] of PARTICLE_PRESETS) {
+  test(`${id} : document en particules, captures figées`, async ({ page }) => {
+    test.setTimeout(90_000);
+    for (const t of times) {
+      await openLab(page, `preset=${id}&seed=1&quality=haute&data=demo&t=${fmt(t)}&freeze=1`);
+      const state = await page.evaluate(() => {
+        const world = window.__tekkos.world;
+        const objects = world.lazyObjects();
+        const image = 'particleText' in objects ? world.particleText : world.particlePage;
+        return { frozen: world.frozen, calls: window.__tekkos.stats().scene.calls, count: image.count };
+      });
+      expect(state.frozen, `${id} t=${t} figé`).toBe(true);
+      expect(state.calls).toBeLessThanOrEqual(60);
+      expect(state.count).toBeGreaterThan(id === 'question-lettres' ? 500 : 50000);
+      await expect(page).toHaveScreenshot(`${id}-${fmt(t)}.png`, {
+        maxDiffPixelRatio: 0.03,
+        mask: [page.locator('[data-lab-status]')],
+        animations: 'disabled',
+      });
+    }
+  });
+}
+
+test('page-globe joué : maintenir le pointeur forme le globe, relâcher reforme la page, rien ne fuit', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await openLab(page, 'preset=page-globe&seed=1&quality=haute&data=demo');
+  const morph = () => page.evaluate(() => window.__tekkos.world.particlePage.morph);
+  await page.mouse.move(1000, 500);
+  await page.mouse.down();
+  await page.waitForFunction(() => window.__tekkos.world.particlePage.settled, null, { timeout: 8000 });
+  expect(await morph()).toBe(1);
+  await page.mouse.up();
+  await page.waitForFunction(
+    () => window.__tekkos.world.particlePage.settled && window.__tekkos.world.particlePage.crispness > 0.9,
+    null,
+    { timeout: 8000 },
+  );
+  expect(await morph()).toBe(0);
+  // Libération : géométries et textures reviennent à zéro.
+  const report = await page.evaluate(() => window.__tekkos.world.dispose());
+  expect(report.memory).toEqual({ geometries: 0, textures: 0 });
+});

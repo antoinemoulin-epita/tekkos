@@ -105,13 +105,14 @@ export async function locatePassage(pdf, passage, { signal } = {}) {
  * peint dans la page : PdfPage le dessine dans un masque à part, pour que son intensité s'anime.
  * @param {any} pdf
  * @param {number} pageNumber
- * @param {{width: number, highlight?: {items: any[], indices: number[]} | null}} options
+ * @param {{width: number, highlight?: {items: any[], indices: number[]} | null, maxHeight?: number}} options
  * @returns {Promise<{canvas: HTMLCanvasElement, highlights: HighlightRect[]}>}
  */
-export async function renderPage(pdf, pageNumber, { width, highlight = null }) {
+export async function renderPage(pdf, pageNumber, { width, highlight = null, maxHeight = Infinity }) {
   const page = await pdf.getPage(pageNumber);
   const base = page.getViewport({ scale: 1 });
-  const scale = width / base.width;
+  // Page très haute (format inhabituel) : la hauteur est plafonnée, la largeur suit.
+  const scale = Math.min(width / base.width, maxHeight / base.height);
   const viewport = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
@@ -154,4 +155,21 @@ export async function renderPassagePage({ url, data, text, width, signal }) {
     highlight: { items: found.items, indices: found.match.items },
   });
   return { canvas, page: found.page, highlights };
+}
+
+/**
+ * Rend une page donnée d'un document (ParticleImage, page-source.js) : première page au dépôt (octets du
+ * fichier choisi), ou page d'un document existant (file.php, même origine seulement).
+ * @param {{url?: string, data?: Uint8Array | ArrayBuffer, page?: number, width: number, maxHeight?: number,
+ *   signal?: AbortSignal}} options page : numéro (1 pour la première), ramené dans les bornes du document
+ * @returns {Promise<{canvas: HTMLCanvasElement, page: number, pages: number} | null>} null si annulé
+ */
+export async function renderPdfPage({ url, data, page = 1, width, maxHeight = width * 2, signal }) {
+  const pdf = await openDocument({ url, data });
+  if (signal?.aborted) return null;
+  const pages = pdf.numPages;
+  const n = Math.min(Math.max(1, Math.floor(Number(page) || 1)), pages);
+  const { canvas } = await renderPage(pdf, n, { width, maxHeight });
+  if (signal?.aborted) return null;
+  return { canvas, page: n, pages };
 }

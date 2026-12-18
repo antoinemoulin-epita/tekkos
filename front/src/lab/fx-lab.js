@@ -14,7 +14,7 @@ import { emit } from '../bridge/events.js';
 import { detectQuality, isLevel } from '../boot/quality.js';
 import { startWorld } from '../boot/world-loader.js';
 import { isSequenceId } from '../sequences/ids.js';
-import { applyPreset, presetId, setLabGalaxy } from './presets.js';
+import { applyPreset, presetId, setLabGalaxy, stopPresetDemo } from './presets.js';
 
 const DATA_SETS = new Set(['demo', 'empty', 'demo20k']);
 
@@ -132,7 +132,7 @@ export async function mountLab(root) {
       stopSequence = lab.stopLabSequence;
       await lab.runLabSequence(world, params.play, { t: params.t, freeze: params.freeze, root });
     } else {
-      await applyPreset(world, params.play, { immediate: true });
+      await applyPreset(world, params.play, { immediate: true, t: params.t, freeze: params.freeze });
       if (params.freeze) world.freezeAt(params.t);
       else world.seek(params.t);
     }
@@ -146,6 +146,7 @@ export async function mountLab(root) {
 
   return () => {
     stopSequence?.();
+    stopPresetDemo();
     delete html.dataset.labReady;
     delete html.dataset.labPreset;
   };

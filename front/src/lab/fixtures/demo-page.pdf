@@ -1,0 +1,120 @@
+%PDF-1.4
+%âãÏÓ
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 4232 >>
+stream
+0.02 g BT /F3 22 Tf 62 770.0 Td (Exemple · Guide de démarrage du logiciel de planning) Tj ET
+0.45 g BT /F1 9 Tf 62 750.0 Td (Version 2.1 · Service informatique · décembre 2026 · document inventé pour les essais) Tj ET
+0.7 g 62 738 471 0.8 re f
+0.05 g BT /F2 13 Tf 62 706.0 Td (1. Premiers pas) Tj ET
+0.12 g BT /F1 10.5 Tf 62 686.0 Td (Le logiciel de planning réunit les horaires de chaque équipe, les congés validés et les) Tj ET
+0.12 g BT /F1 10.5 Tf 62 671.0 Td (absences prévues. Cette première partie explique comment ouvrir votre compte, choisir) Tj ET
+0.12 g BT /F1 10.5 Tf 62 656.0 Td (votre site et régler vos préférences d’affichage avant de saisir votre premier créneau.) Tj ET
+0.12 g BT /F1 10.5 Tf 68 634.0 Td (•) Tj ET
+0.12 g BT /F1 10.5 Tf 82 634.0 Td (Ouvrez l’adresse du portail interne et connectez-vous avec vos identifiants) Tj ET
+0.12 g BT /F1 10.5 Tf 82 619.0 Td (habituels.) Tj ET
+0.12 g BT /F1 10.5 Tf 68 603.0 Td (•) Tj ET
+0.12 g BT /F1 10.5 Tf 82 603.0 Td (Choisissez votre site principal ; vous pourrez en ajouter d’autres plus tard.) Tj ET
+0.12 g BT /F1 10.5 Tf 68 587.0 Td (•) Tj ET
+0.12 g BT /F1 10.5 Tf 82 587.0 Td (Réglez la semaine type : jours travaillés, pause de midi, heures de début et de fin.) Tj ET
+0.86 g 62 413 471 150 re f
+0.55 g 62 545 471 18 re f
+0.72 g 72 423 110 112 re f
+0.35 g 194 425 60 17 re f
+0.62 g 260 425 60 17 re f
+0.78 g 326 425 60 17 re f
+0.35 g 392 425 60 17 re f
+0.78 g 458 425 60 17 re f
+0.62 g 194 447 60 17 re f
+0.35 g 260 447 60 17 re f
+0.62 g 326 447 60 17 re f
+0.78 g 392 447 60 17 re f
+0.35 g 458 447 60 17 re f
+0.78 g 194 469 60 17 re f
+0.62 g 260 469 60 17 re f
+0.35 g 326 469 60 17 re f
+0.62 g 392 469 60 17 re f
+0.78 g 458 469 60 17 re f
+0.35 g 194 491 60 17 re f
+0.78 g 260 491 60 17 re f
+0.62 g 326 491 60 17 re f
+0.35 g 392 491 60 17 re f
+0.62 g 458 491 60 17 re f
+0.78 g 194 513 60 17 re f
+0.35 g 260 513 60 17 re f
+0.78 g 326 513 60 17 re f
+0.62 g 392 513 60 17 re f
+0.35 g 458 513 60 17 re f
+0.35 g BT /F4 9 Tf 62 399.0 Td (Figure 1 – Écran d’accueil du planning : la semaine en cours, une ligne par équipe.) Tj ET
+0.05 g BT /F2 13 Tf 62 367.0 Td (2. Saisir un créneau) Tj ET
+0.12 g BT /F1 10.5 Tf 62 347.0 Td (Cliquez sur une case vide de la grille, puis choisissez le type de créneau. Un créneau) Tj ET
+0.12 g BT /F1 10.5 Tf 62 332.0 Td (saisi reste en attente tant que votre responsable ne l’a pas validé ; il apparaît alors) Tj ET
+0.12 g BT /F1 10.5 Tf 62 317.0 Td (en couleur pleine. Les créneaux qui se chevauchent sont signalés en rouge et ne peuvent) Tj ET
+0.12 g BT /F1 10.5 Tf 62 302.0 Td (pas être validés.) Tj ET
+0.9 g 62 274 471 19 re f
+0.12 g BT /F2 10 Tf 68 280.0 Td (Type de créneau) Tj ET
+0.12 g BT /F2 10 Tf 268 280.0 Td (Couleur) Tj ET
+0.12 g BT /F2 10 Tf 388 280.0 Td (Validation) Tj ET
+0.6 g 62 273 471 0.6 re f
+0.12 g BT /F1 10 Tf 68 261.0 Td (Poste du matin) Tj ET
+0.12 g BT /F1 10 Tf 268 261.0 Td (Ambre) Tj ET
+0.12 g BT /F1 10 Tf 388 261.0 Td (Chef d’équipe) Tj ET
+0.6 g 62 254 471 0.6 re f
+0.12 g BT /F1 10 Tf 68 242.0 Td (Poste de l’après-midi) Tj ET
+0.12 g BT /F1 10 Tf 268 242.0 Td (Or) Tj ET
+0.12 g BT /F1 10 Tf 388 242.0 Td (Chef d’équipe) Tj ET
+0.6 g 62 235 471 0.6 re f
+0.12 g BT /F1 10 Tf 68 223.0 Td (Astreinte du week-end) Tj ET
+0.12 g BT /F1 10 Tf 268 223.0 Td (Orange) Tj ET
+0.12 g BT /F1 10 Tf 388 223.0 Td (Direction du site) Tj ET
+0.6 g 62 216 471 0.6 re f
+0.12 g BT /F1 10 Tf 68 204.0 Td (Formation) Tj ET
+0.12 g BT /F1 10 Tf 268 204.0 Td (Gris) Tj ET
+0.12 g BT /F1 10 Tf 388 204.0 Td (Ressources humaines) Tj ET
+0.6 g 62 197 471 0.6 re f
+0.05 g BT /F2 13 Tf 62 163.0 Td (3. Demander un congé) Tj ET
+0.12 g BT /F1 10.5 Tf 62 143.0 Td (Ouvrez l’onglet Congés, indiquez les dates de début et de fin, puis ajoutez un) Tj ET
+0.12 g BT /F1 10.5 Tf 62 128.0 Td (commentaire si besoin. La demande part chez votre responsable, qui l’accepte ou la refuse) Tj ET
+0.12 g BT /F1 10.5 Tf 62 113.0 Td (dans un délai de cinq jours ouvrés. Vous recevez un courriel dans les deux cas, et le) Tj ET
+0.12 g BT /F1 10.5 Tf 62 98.0 Td (solde de vos jours se met à jour aussitôt.) Tj ET
+0.5 g BT /F1 8.5 Tf 62 40.0 Td (Document d’exemple, inventé pour les essais du laboratoire d’effets.) Tj ET
+0.5 g BT /F1 8.5 Tf 525 40.0 Td (1) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000277 00000 n 
+0000004561 00000 n 
+0000004658 00000 n 
+0000004760 00000 n 
+0000004859 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+4964
+%%EOF

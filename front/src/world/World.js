@@ -11,6 +11,11 @@
  * invisibles (aucun appel de dessin) et leur update() s'arrête à la première ligne. world.prepare([...])
  * les crée et compile leurs shaders avant la première séquence (pas de saccade au premier effet).
  *
+ * Documents en particules (refonte de décembre 2026) : world.particlePage (page d'un document : M4, M6, page
+ * Documents) et world.particleText (lettres de la question : M5), deux ParticleImage créées à la demande,
+ * qui suivent le pointeur comme l'orbe. world.createSpring() branche un ressort (world/spring.js) sur la
+ * boucle : avancé à chaque image, avant les objets.
+ *
  * Palier 4 : world.logoStars (points du logo de la finale, sans rendu), world.mapLabels (noms des
  * documents de la carte) ; enterMapMode() et exitMapMode() donnent la caméra à OrbitControls (page carte),
  * mapFlyTo() y centre un document (milieu de son segment de l'anneau). La panne (M9) n'a plus d'objet à part : les éclats sont les grains
@@ -41,6 +46,7 @@ import { Labels } from '../objects/Labels.js';
 import { LogoStars } from '../objects/LogoStars.js';
 import { MapLabels } from '../objects/MapLabels.js';
 import { PaperSheet } from '../objects/PaperSheet.js';
+import { ParticleImage } from '../objects/ParticleImage.js';
 import { PdfPage } from '../objects/PdfPage.js';
 import { Prism } from '../objects/Prism.js';
 import { Probe } from '../objects/Probe.js';
@@ -54,6 +60,7 @@ import { isInterfaceTarget } from './pointer.js';
 import { PostFX } from './postfx.js';
 import { mulberry32 } from './rng.js';
 import { defaultViewport, pointScale } from './screen.js';
+import { createSpring, JUMP_DT } from './spring.js';
 import { readStage } from './stage.js';
 
 const FRAME_HISTORY = 120;
@@ -74,7 +81,11 @@ const LAZY_OBJECTS = Object.freeze({
   thresholdRing: ThresholdRing,
   logoStars: LogoStars,
   mapLabels: MapLabels,
+  particlePage: ParticleImage,
+  particleText: ParticleImage,
 });
+/** Objets créés à la demande qui suivent le pointeur (en plus du prisme et de l'orbe). */
+const POINTER_OBJECTS = Object.freeze(['particlePage', 'particleText']);
 
 /**
  * @typedef {object} WorldOptions
@@ -116,6 +127,8 @@ export class World {
     this.viewport = defaultViewport();
     /** @type {Set<(frameMs: number) => void>} */
     this._frameListeners = new Set();
+    /** @type {Set<import('./spring.js').Spring & {onUpdate?: ((value: number) => void) | null}>} */
+    this._springs = new Set();
     /** @type {Array<() => void>} */
     this._offs = [];
     this._frameTimes = new Float32Array(FRAME_HISTORY);
@@ -252,6 +265,18 @@ export class World {
   /** Noms des documents sur la carte (M10 ; aucun en basse). @returns {MapLabels} */
   get mapLabels() {
     return /** @type {MapLabels} */ (this._object('mapLabels'));
+  }
+
+  /**
+   * Page d'un document en particules (M4 dépôt, M6 source, page Documents). @returns {ParticleImage}
+   */
+  get particlePage() {
+    return /** @type {ParticleImage} */ (this._object('particlePage'));
+  }
+
+  /** Texte court en particules (lettres de la question, M5). @returns {ParticleImage} */
+  get particleText() {
+    return /** @type {ParticleImage} */ (this._object('particleText'));
   }
 
   /** Vrai entre enterMapMode() et exitMapMode(). */
@@ -524,6 +549,27 @@ export class World {
   }
 
   /**
+   * Ressort branché sur la boucle du monde (world/spring.js) : avancé à chaque image, avant les objets,
+   * avec le dt réel (sous-pas fixes : même mouvement à toute cadence). `onUpdate(value)` est appelé à
+   * chaque image où il bouge : une séquence y pose une propriété publique d'un objet. Une image figée
+   * (freezeAt) le pose sur sa cible. `spring.dispose()` le débranche (ses promesses settle() sont résolues
+   * par false s'il n'était pas au repos).
+   * @param {import('./spring.js').SpringOptions & {onUpdate?: (value: number) => void}} [options]
+   * @returns {import('./spring.js').Spring & {dispose: () => void}}
+   */
+  createSpring({ onUpdate, ...options } = {}) {
+    const spring = /** @type {import('./spring.js').Spring & {onUpdate?: ((value: number) => void) | null,
+      dispose: () => void}} */ (createSpring(options));
+    spring.onUpdate = typeof onUpdate === 'function' ? onUpdate : null;
+    spring.dispose = () => {
+      this._springs.delete(spring);
+      spring.cancel();
+    };
+    this._springs.add(spring);
+    return spring;
+  }
+
+  /**
    * Relit la mise en page (world/stage.js) et cadre la scène en conséquence (cameraRig.setStage).
    * Monde figé (captures fx-lab) : sans transition, puis une image.
    * @param {{duration?: number, immediate?: boolean}} [options]
@@ -624,6 +670,8 @@ export class World {
     for (const off of this._offs) off();
     this._offs = [];
     this._frameListeners.clear();
+    for (const spring of this._springs) spring.cancel();
+    this._springs.clear();
     gsap.killTweensOf(this.canvas);
     this.canvas.style.opacity = '';
     if (this._map) this.exitMapMode();
@@ -668,12 +716,23 @@ export class World {
     // Voile de lecture de la galaxie : sous la colonne de l'interface (page « side ») ; aucun sur la carte.
     this.galaxy.readingVeil = this._map ? 0 : rig.stage.veil;
     this.galaxy.readingEdge = rig.stage.edge;
+    this._stepSprings(dt);
     for (const object of this.objects) object.update(dt, t);
     this.postfx.render(dt);
     if (frameMs > 0) {
       this._frameTimes[this._frameCount % FRAME_HISTORY] = frameMs;
       this._frameCount++;
       for (const listener of this._frameListeners) listener(frameMs);
+    }
+  }
+
+  /** @param {number} dt */
+  _stepSprings(dt) {
+    if (this._springs.size === 0) return;
+    for (const spring of this._springs) {
+      if (spring.settled) continue;
+      spring.step(dt >= JUMP_DT ? JUMP_DT : dt);
+      spring.onUpdate?.(spring.value);
     }
   }
 
@@ -713,11 +772,17 @@ export class World {
       this.prism.setPointer(ndcX, ndcY, !overInterface);
       // L'orbe aussi, sauf sur la carte (le glisser y fait tourner la caméra).
       this.galaxy.setPointer(ndcX, ndcY, !overInterface && !this._map);
+      for (const name of POINTER_OBJECTS) {
+        /** @type {any} */ (this._lazy.get(name))?.setPointer(ndcX, ndcY, !overInterface && !this._map);
+      }
     });
     const leave = () => {
       lastTarget = null;
       this.prism.setPointer(Number.NaN, Number.NaN, false);
       this.galaxy.setPointer(Number.NaN, Number.NaN, false);
+      for (const name of POINTER_OBJECTS) {
+        /** @type {any} */ (this._lazy.get(name))?.setPointer(Number.NaN, Number.NaN, false);
+      }
     };
     add(document.documentElement, 'pointerleave', leave);
     add(window, 'blur', leave);
