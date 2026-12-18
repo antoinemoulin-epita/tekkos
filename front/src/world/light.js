@@ -15,7 +15,7 @@ import { Color, Vector3 } from 'three';
 import { PALETTE } from './palette.js';
 
 /** Direction de la lumière dans le repère de la caméra (vers la lumière) : haut, gauche, un peu de face. */
-export const LIGHT_VIEW = Object.freeze(new Vector3(-0.62, 0.6, 0.5).normalize());
+export const LIGHT_VIEW = Object.freeze(new Vector3(-0.7, 0.46, 0.5).normalize());
 
 /**
  * Rampe chaude, de l'ombre à la pleine lumière (sRGB) : braise, orange profond, ambre, or, crème.

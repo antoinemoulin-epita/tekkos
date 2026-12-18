@@ -86,15 +86,22 @@ describe('cadrage de la scène (data-stage)', () => {
     }
   });
 
-  it('none : l’accueil suit la colonne [data-chapter-stage] (horizontalement) ; page d’erreur centrée', () => {
-    page(
-      '<div id="page" data-stage="none"><section><div data-chapter-stage></div></section><section><div data-chapter-stage></div></section></div>',
-      { '[data-chapter-stage]': { left: 752, top: 1800, width: 456, height: 400 } },
-    );
+  it('none : l’accueil prend la place libre à droite du texte (grand écran) ou suit la colonne ; erreur centrée', () => {
+    const html =
+      '<div id="page" data-stage="none"><section><div data-chapter-stage></div></section><section><div data-chapter-stage></div></section></div>';
+    // 1440 px, deux colonnes : emplacement de 752 à 1208 px ; zone de 752 px au bord droit (1440 px).
+    page(html, { '[data-chapter-stage]': { left: 752, top: 1800, width: 456, height: 400 } });
     const home = readStage(VIEWPORT);
     expect(home.mode).toBe('none');
-    expect(home.x).toBeCloseTo((2 * 980) / 1440 - 1, 9);
+    expect(home.x).toBeCloseTo((2 * 1096) / 1440 - 1, 9);
+    expect(home.aspect).toBeCloseTo(688 / 900, 9);
     expect([home.y, home.veil]).toEqual([0, 0]);
+
+    // Une colonne (820 px) : l'emplacement est centré sous le texte ; la scène suit son centre.
+    page(html, { '[data-chapter-stage]': { left: 186, top: 1800, width: 448, height: 400 } });
+    const narrow = readStage({ left: 0, top: 0, width: 820, height: 1180 });
+    expect(narrow.x).toBeCloseTo((2 * 410) / 820 - 1, 9);
+    expect(narrow.aspect).toBeCloseTo(820 / 1180, 9);
 
     page('<div id="page" data-stage="none"><h1>Page introuvable</h1></div>');
     expect(readStage(VIEWPORT)).toMatchObject({ mode: 'none', x: 0, y: 0, veil: 0 });

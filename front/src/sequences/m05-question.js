@@ -108,7 +108,7 @@ export function build(ctx) {
   // Recul de la caméra pendant le vol de la sonde (plus fort sur écran étroit) ; en mouvement réduit, la
   // pose est prise d'un coup, sans trajet. Elle reste jusqu'à la navigation suivante : les étoiles du top
   // restent visibles pour le survol des citations.
-  const wide = questionPose(home, variant.mobile ? 2.3 : 1.9);
+  const wide = questionPose(home, variant.mobile ? 1.7 : 1.35);
   const camera = !variant.reduced;
   const snapCamera = variant.reduced;
   const rest = probeRestPoint(home, { mobile: variant.mobile });

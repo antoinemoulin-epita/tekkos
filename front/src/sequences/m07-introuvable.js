@@ -71,7 +71,7 @@ export function build(ctx) {
   ring.reset();
 
   const home = stationPose(rig);
-  const wide = questionPose(home, variant.mobile ? 2.3 : 1.9);
+  const wide = questionPose(home, variant.mobile ? 1.7 : 1.35);
   const startPose = capturePose(rig);
   const moveCamera = startPose.position.distanceToSquared(wide.position) > 1e-6;
   const rest = probeRestPoint(home, { mobile: variant.mobile });

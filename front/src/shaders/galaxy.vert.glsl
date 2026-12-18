@@ -1,12 +1,13 @@
 // Galaxie : un seul Points pour les étoiles (une par passage), les ancres des documents (non dessinées), les
-// grains de la bande (courant de l'anneau), le halo et l'orbe héros. Particules fines et nettes : diamètre en
-// pixels CSS (rapport de pixels compris), légère perspective.
+// grains de la ceinture (courant de l'anneau, posé sur la surface de l'orbe), le halo et l'orbe héros.
+// Particules fines et nettes : diamètre en pixels CSS (rapport de pixels compris), légère perspective.
 //
 // Éclairage (world/light.js, chunks/warm-light.glsl) : une lumière directionnelle unique ; la normale d'un
-// point est la direction depuis le centre de l'orbe. Diffus enveloppé, rehaut sur le bord éclairé, léger
-// reflet large ; la couleur suit la rampe chaude (crème, or, ambre, orange profond, braise). Côté ombre :
-// presque noir. Orbe : face arrière presque éteinte (il paraît plein), face avant légère, silhouette éclairée
-// dense et nette. Ce qui passe derrière l'orbe (moitié arrière de l'anneau, halo) est voilé par lui.
+// point est la direction depuis le centre de l'orbe. Diffus à peine enveloppé et franc, rehaut étroit sur le
+// bord éclairé (un liseré crème fin), léger reflet large ; la couleur suit la rampe chaude (crème, or, ambre,
+// orange profond, braise). Côté ombre : noir, à part quelques grains de braise épars. Orbe : face arrière
+// presque éteinte (il paraît plein), face avant légère, silhouette éclairée dense et nette. Ce qui passe
+// derrière l'orbe (moitié arrière de la ceinture, halo) est voilé par lui.
 //
 // Règle « tout ce qui est montré est vrai » : seules les étoiles (aKind = 0) portent la teinte du type et la
 // coloration par distance ; le décor (bande, halo, orbe) reste dans la rampe chaude neutre.
@@ -51,6 +52,9 @@ uniform float uReveal;
 uniform float uRelayout;   // glissement des étoiles : 0 à leur ancienne place (aFrom), 1 en place
 uniform float uOrbRadius;  // rayon de l'orbe (monde)
 uniform vec3 uRingAxis;    // axe de l'anneau (repère de la galaxie)
+uniform vec3 uRingX;       // axes du plan de l'anneau (angle 0 et π/2)
+uniform vec3 uRingZ;
+uniform vec3 uWave;        // ondulation de la ceinture : amplitude, ondulations par tour, phase
 uniform vec3 uPointer;          // pointeur projeté dans le plan de l'orbe (monde)
 uniform float uPointerStrength; // force (ressort : peut passer un peu sous 0 au retour)
 uniform float uPointerRadius;
@@ -102,6 +106,11 @@ vec3 rotateAxis(vec3 v, vec3 axis, float angle) {
   return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
 }
 
+// Hauteur de la ligne médiane de la ceinture à l'angle du point (layout.js, waveLift).
+float beltWave(vec3 p) {
+  return uWave.x * sin(uWave.y * atan(dot(p, uRingZ), dot(p, uRingX)) + uWave.z);
+}
+
 // Glissement le long de l'anneau (relayout) : de `a` à `b` en tournant autour de l'axe de l'anneau (pas en
 // ligne droite, qui traverserait l'orbe), rayon et hauteur interpolés. a = b : point inchangé.
 vec3 arcBlend(vec3 a, vec3 b, float k) {
@@ -125,15 +134,17 @@ void main() {
   float isOrb = step(3.5, aKind);
   float decor = isBand + isHalo + isOrb;
 
-  // Étoiles : glissement vers la nouvelle disposition. Bande : les grains coulent lentement le long de
-  // l'anneau, chacun à sa vitesse. Respiration : bruit lent le long du rayon (orbe : un pixel ou deux ; halo :
-  // plus ample).
+  // Étoiles : glissement vers la nouvelle disposition. Ceinture : les grains coulent lentement le long de
+  // l'anneau, chacun à sa vitesse, en suivant l'ondulation de la ligne médiane. Respiration : bruit lent le
+  // long du rayon (orbe : un pixel ; halo : plus ample).
   vec3 local = arcBlend(aFrom, position, uRelayout);
   float flow = uPhase * (0.018 + 0.03 * fract(aSeed * 13.7));
-  local = mix(local, rotateAxis(local, uRingAxis, flow), isBand);
+  vec3 flowed = rotateAxis(local, uRingAxis, flow);
+  flowed += uRingAxis * (beltWave(flowed) - beltWave(local));
+  local = mix(local, flowed, isBand);
   vec3 radial = normalize(local + vec3(1e-5));
   float breath = valueNoise(local * 0.8 + vec3(0.0, uPhase * 0.11, uPhase * 0.07)) - 0.5;
-  local += radial * breath * (isOrb * 0.03 + isHalo * 0.24 + isBand * 0.05);
+  local += radial * breath * (isOrb * 0.016 + isHalo * 0.24 + isBand * 0.03);
   vec4 worldPosition = modelMatrix * vec4(local, 1.0);
   vec3 center = modelMatrix[3].xyz;
 
@@ -156,32 +167,41 @@ void main() {
   float ndl = dot(n, uLightDir);
   float facing = dot(n, view);
   float graze = 1.0 - abs(facing);
-  float diffuse = wrapDiffuse(ndl, 0.32);
-  float limb = graze * graze * graze;
-  float rim = limb * smoothstep(-0.05, 0.6, ndl);
+  // Diffus à peine enveloppé, puis resserré : le terminateur est franc, l'ombre tombe au noir.
+  float diffuse = wrapDiffuse(ndl, 0.12);
+  float lit = pow(diffuse, 1.4);
+  // Liseré : seulement les derniers pour cent du rayon à l'écran (|facing| < 0,17), du côté éclairé.
+  float limb = smoothstep(0.83, 1.0, graze);
+  float rim = limb * limb * smoothstep(0.0, 0.45, ndl);
   float spec = pow(max(dot(n, normalize(uLightDir + view)), 0.0), 8.0);
   // Grain : la plupart des grains sont faibles, quelques-uns plus vifs (texture visible de près).
   float h = fract(aSeed * 91.73);
   float grain = 0.55 + 0.9 * h * h * h;
+  // Braises : quelques grains épars gardent une lueur sombre dans l'ombre et au terminateur.
+  float ember = step(0.95, fract(aSeed * 37.13)) * (1.0 - smoothstep(0.0, 0.3, ndl)) * smoothstep(-0.8, -0.15, ndl);
 
-  // Orbe : face arrière presque éteinte, face avant légère, bord éclairé dense.
-  float back = mix(0.05, 1.0, smoothstep(-0.2, 0.06, facing));
-  float faceOn = mix(0.5, 1.0, smoothstep(0.05, 0.85, graze));
-  float orbLight = grain * back * faceOn * (0.008 + 0.4 * pow(diffuse, 1.25) + 0.5 * rim + 0.1 * spec);
-  // Crème au bord éclairé, or sur la face : la face vue de front tire vers des tons plus chauds.
-  vec3 orbColor = warmRamp(clamp(diffuse * mix(0.74, 0.92, graze) + 0.45 * rim + 0.1 * spec, 0.0, 1.0));
-  // Bande : plus brillante et plus éparse que l'orbe ; jamais tout à fait éteinte côté ombre.
-  float bandLight = grain * (0.07 + 0.55 * pow(diffuse, 1.2) + 0.2 * spec);
-  vec3 bandColor = warmRamp(clamp(0.14 + 0.9 * diffuse + 0.1 * spec, 0.0, 1.0));
-  // Halo : très faible, respire lentement (éclat semé).
+  // Orbe : face arrière presque éteinte, face avant légère, liseré éclairé dense et fin.
+  float back = mix(0.04, 1.0, smoothstep(-0.15, 0.04, facing));
+  float face = smoothstep(0.1, 0.95, graze);
+  float faceOn = mix(0.24, 1.0, face * face);
+  float orbLight = grain * back * (faceOn * (0.38 * lit + 0.08 * spec) + 1.15 * rim) + ember * 0.09 * back;
+  // Crème au liseré, or sur la face éclairée, ambre puis orange vers le terminateur, braise dans l'ombre.
+  vec3 emberColor = warmRamp(0.2);
+  vec3 orbColor = warmRamp(clamp(0.06 + diffuse * mix(0.7, 0.88, graze) + 0.55 * rim + 0.1 * spec, 0.0, 1.0));
+  orbColor = mix(orbColor, emberColor, ember * (1.0 - smoothstep(0.0, 0.3, diffuse)));
+  // Ceinture : grains plus brillants et plus épars que l'orbe ; éteinte dans l'ombre comme lui.
+  float bandLight = grain * (0.004 + 1.25 * pow(diffuse, 1.3) + 0.3 * spec) + ember * 0.08;
+  vec3 bandColor = warmRamp(clamp(0.1 + 0.95 * diffuse + 0.1 * spec, 0.0, 1.0));
+  bandColor = mix(bandColor, emberColor, ember * (1.0 - smoothstep(0.0, 0.3, diffuse)));
+  // Halo : très faible, respire lentement (éclat semé) ; éteint dans l'ombre.
   float haloBreath = 0.65 + 0.35 * sin(uPhase * 0.5 + aSeed * 40.0);
-  float haloLight = grain * haloBreath * (0.005 + 0.075 * diffuse);
+  float haloLight = grain * haloBreath * (0.0008 + 0.065 * lit);
   vec3 haloColor = warmRamp(clamp(0.1 + 0.85 * diffuse, 0.0, 1.0));
-  // Étoiles : plus brillantes que le décor, légère teinte de type, lisibles même côté ombre.
+  // Étoiles : plus brillantes que le décor, légère teinte de type ; côté ombre, plus sombres mais visibles.
   vec3 typeColor = uColors[int(clamp(aType, 0.0, 2.0) + 0.5)];
-  // Teinte plus discrète dans une grande galaxie (uStarGain bas) : la bande reste dans la palette chaude.
-  vec3 starColor = mix(warmRamp(0.6 + 0.4 * diffuse), typeColor, mix(0.26, 0.38, uStarGain));
-  float starLight = (0.36 + 0.4 * fract(aSeed * 7.31)) * twinkle(aSeed, uTime, uTwinkle) * mix(0.45, 1.0, diffuse) * uStarGain;
+  // Teinte plus discrète dans une grande galaxie (uStarGain bas) : la ceinture reste dans la palette chaude.
+  vec3 starColor = mix(warmRamp(0.25 + 0.75 * diffuse), typeColor, mix(0.26, 0.38, uStarGain));
+  float starLight = (0.36 + 0.4 * fract(aSeed * 7.31)) * twinkle(aSeed, uTime, uTwinkle) * mix(0.14, 1.0, diffuse) * uStarGain;
 
   vec3 color = starColor * isStar + bandColor * isBand + haloColor * isHalo + orbColor * isOrb;
   float light = isStar * starLight + (isBand * bandLight + isHalo * haloLight + isOrb * orbLight) * uDecor;
@@ -250,7 +270,8 @@ void main() {
 
   // Profondeur : voilé derrière l'orbe (les étoiles allumées, survolées ou qui arrivent restent entières).
   float keep = clamp(hit + highlight + flash, 0.0, 1.0);
-  light *= 1.0 - behind * mix(0.82, 0.55, isStar) * (1.0 - keep) * (1.0 - morph);
+  // Moitié arrière de la ceinture : plus sombre, mais lisible (elle continue le courant).
+  light *= 1.0 - behind * mix(mix(0.82, 0.62, isBand), 0.55, isStar) * (1.0 - keep) * (1.0 - morph);
 
   // Carte : filtre et mise en avant ; finale : points du logo plus chauds, les autres s'estompent.
   light *= shown * mix(1.0, mix(0.25, 1.8, inFocus), uFocus * (1.0 - decor));

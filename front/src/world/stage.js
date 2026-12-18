@@ -6,8 +6,11 @@
  *   lecture de la galaxie atténue le décor sous la colonne (à gauche du bord de la zone). Sous 1100 px, la
  *   zone est masquée (largeur nulle) : scène au centre de l'écran, sans voile ;
  * - center (fx-lab, carte) : scène au centre de l'écran, sans voile ;
- * - none : la page a sa propre mise en scène. Accueil des visiteurs : la scène suit horizontalement les
- *   emplacements [data-chapter-stage] du récit (colonne de droite sur grand écran) ; pages d'erreur : centre ;
+ * - none : la page a sa propre mise en scène. Accueil des visiteurs : sur grand écran (deux colonnes, les
+ *   emplacements [data-chapter-stage] du récit à droite du texte), la scène se centre dans toute la place
+ *   libre, du bord gauche de cette colonne au bord droit de l'image : l'en-tête, dont le texte déborde de la
+ *   colonne de gauche, n'est jamais touché par l'orbe ; sur une colonne (mobile, tablette), elle suit
+ *   l'emplacement horizontalement ; pages d'erreur : centre ;
  * - attribut absent ou inconnu (ancien gabarit, transition) : comme center.
  *
  * Lecture du DOM seulement (getBoundingClientRect) : appelée par World à la navigation et au
@@ -69,7 +72,13 @@ export function readStage(viewport, doc = typeof document === 'undefined' ? null
     // Récit de l'accueil : même colonne pour tous les chapitres ; seul l'axe horizontal compte (défilement).
     for (const element of page.querySelectorAll('[data-chapter-stage]')) {
       const r = visibleRect(element);
-      if (r) return { ...centered, x: ndcX(r.left + r.width / 2) };
+      if (!r) continue;
+      // Colonne de l'image à droite du texte : la zone va de son bord gauche au bord droit de l'image.
+      if (r.left - viewport.left > width / 2) {
+        const right = viewport.left + width;
+        return { ...centered, x: ndcX((r.left + right) / 2), aspect: (right - r.left) / height };
+      }
+      return { ...centered, x: ndcX(r.left + r.width / 2) };
     }
   }
   return centered;

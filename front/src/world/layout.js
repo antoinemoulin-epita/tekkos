@@ -2,22 +2,25 @@
  * Disposition « anneau » de la galaxie (THE_PLAN §4.6), sans dépendance à three : fonctions pures, testées par
  * Vitest (tests/front/layout.test.js).
  *
- * Un seul héros : un grand orbe de grains fins (le prisme au centre) traversé par une bande de lumière
+ * Un seul héros : un grand orbe de grains fins (le prisme au centre) que parcourt une ceinture de lumière
  * inclinée, l'anneau des documents.
  * - Orbe (orbPoints) : coquille sphérique fine de rayon ORB.radius, décor jamais compté.
- * - Anneau (RING) : cercle de rayon un peu supérieur à celui de l'orbe, incliné une fois pour toutes (roulis
- *   puis ouverture vers la caméra : vu de l'accueil, une bande en diagonale qui monte vers la droite et passe
- *   devant l'orbe par le bas). Chaque document occupe un segment (ringSegments) : longueur proportionnelle à
- *   son nombre de passages (plus un), petit espace entre deux documents ; les documents se suivent par id
- *   croissant, un nouveau document (id plus grand) prend le dernier segment. Le centre d'un document est le
- *   milieu de son segment.
+ * - Anneau (RING) : une grande ceinture de la sphère elle-même, posée sur sa surface et à peine gonflée
+ *   (rayon RING.radius, environ 1 % au-dessus de l'orbe), inclinée une fois pour toutes (roulis puis
+ *   ouverture vers la caméra : vu de l'accueil, un courant en diagonale qui monte vers la droite, passe devant
+ *   le prisme par le bas puis derrière lui par le haut). Sa ligne médiane ondule doucement (waveLift : trois
+ *   ondulations par tour, en travers de la ceinture) et chaque point reste à la distance voulue du centre :
+ *   la ceinture épouse la courbure. Chaque document occupe un segment (ringSegments) : longueur
+ *   proportionnelle à son nombre de passages (plus un), petit espace entre deux documents ; les documents se
+ *   suivent par id croissant, un nouveau document (id plus grand) prend le dernier segment. Le centre d'un
+ *   document est le milieu de son segment, sur la ligne médiane.
  * - Étoiles (une par passage) : le long du segment de leur document, dans l'ordre du texte, avec un léger
- *   étalement semé par chunk_id (en travers de la bande, en hauteur, et un peu le long). La position d'une
+ *   étalement semé par chunk_id (en travers de la ceinture, en épaisseur, et un peu le long). La position d'une
  *   étoile ne dépend que des segments (donc du nombre de passages de chaque document) et de son rang :
  *   l'échantillonnage au-delà du plafond ne déplace pas les étoiles gardées. Ajouter ou retirer un document
  *   redistribue les segments : Galaxy anime alors la transition (aucun saut).
- * - Bande (bandPoints) : grains de décor neutres tout autour de l'anneau, un peu plus étalés que les étoiles,
- *   qui donnent à la bande la matière d'un courant de particules (jamais comptés).
+ * - Ceinture de décor (bandPoints) : grains neutres tout autour de l'anneau, un peu plus étalés que les
+ *   étoiles, qui donnent à la ceinture la matière d'un courant (jamais comptés).
  * - Halo (haloPoints) : quelques milliers de grains clairsemés autour de l'orbe (décor).
  * - Mêmes entrées, mêmes positions, à chaque visite : aucun tirage dépendant de l'heure ou de Math.random.
  */
@@ -26,22 +29,27 @@ import { hash01 } from './rng.js';
 const TAU = Math.PI * 2;
 
 /** Orbe héros : rayon (unités du monde) et épaisseur relative de la coquille (écart type). */
-export const ORB = Object.freeze({ radius: 2.9, thickness: 0.006 });
+export const ORB = Object.freeze({ radius: 2.9, thickness: 0.0035 });
 
 /**
- * Anneau des documents : rayon, étalement des étoiles en travers de la bande (écart type dans le plan, puis
- * hors du plan), étalement des grains de décor, inclinaison (ouverture vers la caméra autour de x, roulis
- * autour de z, radians), angle de départ du premier document, espace entre deux documents (radians, au plus
- * `gapShare` du tour en tout), étalement le long du segment (part de l'écart entre deux étoiles).
+ * Anneau des documents (ceinture de l'orbe) : distance au centre (sur la surface, à peine gonflée),
+ * étalement des étoiles (écart type en épaisseur, le long du rayon, puis en travers de la ceinture),
+ * étalement des grains de décor, ondulation de la ligne médiane (amplitude en unités du monde, nombre
+ * d'ondulations par tour, phase), inclinaison (ouverture vers la caméra autour de x, roulis autour de z,
+ * radians), angle de départ du premier document, espace entre deux documents (radians, au plus `gapShare` du
+ * tour en tout), étalement le long du segment (part de l'écart entre deux étoiles).
  */
 export const RING = Object.freeze({
-  radius: 3.42,
-  spread: 0.08,
-  lift: 0.028,
-  decorSpread: 0.1,
-  decorLift: 0.036,
-  tiltX: 0.07,
-  tiltZ: 0.5,
+  radius: 2.93,
+  spread: 0.012,
+  lift: 0.07,
+  decorSpread: 0.016,
+  decorLift: 0.088,
+  wave: 0.09,
+  waveFreq: 3,
+  wavePhase: Math.PI,
+  tiltX: 0.04,
+  tiltZ: 0.52,
   start: Math.PI + 0.55,
   gap: 0.075,
   gapShare: 0.3,
@@ -91,19 +99,35 @@ export function tiltPoint(x, y, z, out = [0, 0, 0], offset = 0) {
 
 /** Normale du plan de l'anneau (axe de sa rotation lente). */
 export const RING_NORMAL = Object.freeze(tiltPoint(0, 1, 0));
+/** Axes du plan de l'anneau (angle 0, puis angle π/2) : le shader y lit l'angle d'un grain (ondulation). */
+export const RING_X = Object.freeze(tiltPoint(1, 0, 0));
+export const RING_Z = Object.freeze(tiltPoint(0, 0, 1));
 
 /**
- * Point de l'anneau à l'abscisse `s` (radians, comptés depuis RING.start dans le sens du texte), à la distance
- * `radial` du centre et à la hauteur `lift` hors du plan.
+ * Hauteur de la ligne médiane de la ceinture hors du plan de l'anneau, à l'angle `theta` du plan (radians) :
+ * ondulation douce, RING.waveFreq fois par tour. Le shader de la galaxie (galaxy.vert.glsl, beltWave) calcule
+ * la même pour les grains de décor qui coulent le long de la ceinture.
+ * @param {number} theta
+ */
+export function waveLift(theta) {
+  return RING.wave * Math.sin(RING.waveFreq * theta + RING.wavePhase);
+}
+
+/**
+ * Point de la ceinture à l'abscisse `s` (radians, comptés depuis RING.start dans le sens du texte), à la
+ * distance `radial` du centre (le point est sur la sphère de ce rayon : la ceinture épouse la courbure) et à
+ * l'écart `across` de la ligne médiane ondulée, en travers de la ceinture.
  * @param {number} s
  * @param {number} radial
- * @param {number} lift
+ * @param {number} across
  * @param {number[] | Float32Array} [out]
  * @param {number} [offset]
  */
-export function ringPoint(s, radial, lift, out = [0, 0, 0], offset = 0) {
+export function ringPoint(s, radial, across, out = [0, 0, 0], offset = 0) {
   const theta = RING.start - s;
-  return tiltPoint(Math.cos(theta) * radial, lift, Math.sin(theta) * radial, out, offset);
+  const lift = waveLift(theta) + across;
+  const flat = Math.sqrt(Math.max(0, radial * radial - lift * lift));
+  return tiltPoint(Math.cos(theta) * flat, lift, Math.sin(theta) * flat, out, offset);
 }
 
 /**
@@ -318,8 +342,8 @@ export function haloPoints(count, random, radius = ORB.radius) {
 }
 
 /**
- * Grains de la bande (décor) : tout autour de l'anneau, étalés en travers un peu plus que les étoiles ; une
- * petite part s'écarte davantage (bord du courant, jamais tranché).
+ * Grains de la ceinture (décor) : tout autour de l'anneau, sur la ligne médiane ondulée, étalés en travers un
+ * peu plus que les étoiles ; une petite part s'écarte davantage (bord du courant, jamais tranché).
  * @param {number} count
  * @param {() => number} random
  * @returns {{positions: Float32Array, seeds: Float32Array}}

@@ -9,10 +9,13 @@ import {
   orbPoints,
   RING,
   RING_NORMAL,
+  RING_X,
+  RING_Z,
   ringPoint,
   ringSegments,
   tiltPoint,
   typeCode,
+  waveLift,
   WIDEN,
 } from '../../front/src/world/layout.js';
 import { mulberry32 } from '../../front/src/world/rng.js';
@@ -38,11 +41,16 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const EX = tiltPoint(1, 0, 0);
 const EZ = tiltPoint(0, 0, 1);
 
+/** Angle d'un point dans le plan de l'anneau. */
+const angle = (p) => Math.atan2(dot(p, EZ), dot(p, EX));
+
 /** Abscisse d'un point sur l'anneau (radians depuis RING.start, dans le sens du texte), entre 0 et 2π. */
 function abscissa(p) {
-  const theta = Math.atan2(dot(p, EZ), dot(p, EX));
-  return (((RING.start - theta) % TAU) + TAU) % TAU;
+  return (((RING.start - angle(p)) % TAU) + TAU) % TAU;
 }
+
+/** Écart d'un point à la ligne médiane ondulée de la ceinture, en travers (le long de la normale). */
+const across = (p) => dot(p, RING_NORMAL) - waveLift(angle(p));
 
 /** Position d'une étoile de la disposition. */
 function starAt(layout, chunkId) {
@@ -108,9 +116,9 @@ describe('disposition en anneau', () => {
     layout.documents.forEach((doc, k) => {
       expect(doc.start).toBeCloseTo(segments[k].start, 12);
       expect(doc.span).toBeCloseTo(segments[k].span, 12);
-      // Centre : milieu du segment, sur le cercle de l'anneau.
+      // Centre : milieu du segment, sur la ligne médiane ondulée de la ceinture, à RING.radius du centre.
       expect(Math.hypot(...doc.center)).toBeCloseTo(RING.radius, 9);
-      expect(dot(doc.center, RING_NORMAL)).toBeCloseTo(0, 9);
+      expect(across(doc.center)).toBeCloseTo(0, 9);
       expect(abscissa(doc.center)).toBeCloseTo(doc.start + doc.span / 2, 6);
     });
   });
@@ -125,10 +133,11 @@ describe('disposition en anneau', () => {
       let previous = -Infinity;
       for (const star of stars) {
         const p = starAt(layout, star.chunk_id);
-        // Dans la bande : autour du cercle, peu hors du plan, toujours hors de l'orbe.
+        // Dans la ceinture : posée sur la surface de l'orbe (à peine gonflée), près de la ligne médiane.
         expect(Math.abs(Math.hypot(p[0], p[1], p[2]) - RING.radius)).toBeLessThan(RING.spread * widen * 2.7);
-        expect(Math.abs(dot(p, RING_NORMAL))).toBeLessThan(RING.lift * widen * 2.7);
-        expect(Math.hypot(...p)).toBeGreaterThan(ORB.radius);
+        expect(Math.abs(across(p))).toBeLessThan(RING.lift * widen * 2.7);
+        expect(Math.hypot(...p)).toBeGreaterThan(ORB.radius * 0.98);
+        expect(Math.hypot(...p)).toBeLessThan(ORB.radius * 1.03);
         // Dans le segment de son document, abscisse croissante avec la position dans le texte.
         const s = abscissa(p);
         expect(s).toBeGreaterThanOrEqual(doc.start - 1e-9);
@@ -211,11 +220,35 @@ describe('disposition en anneau', () => {
     expect(Math.hypot(...RING_NORMAL)).toBeCloseTo(1, 12);
     expect(dot(EX, RING_NORMAL)).toBeCloseTo(0, 12);
     expect(dot(EZ, RING_NORMAL)).toBeCloseTo(0, 12);
+    expect(Array.from(RING_X)).toEqual(EX);
+    expect(Array.from(RING_Z)).toEqual(EZ);
     // Vu de l'accueil (+z, un peu au-dessus), l'anneau est une bande fine qui monte vers la droite.
     expect(RING_NORMAL[1]).toBeGreaterThan(0.8);
     expect(RING_NORMAL[0]).toBeLessThan(0);
     const p = ringPoint(1.2, RING.radius, 0);
     expect(Math.hypot(...p)).toBeCloseTo(RING.radius, 12);
+  });
+
+  it('pose la ceinture sur la sphère : ligne médiane ondulée, points à la distance voulue du centre', () => {
+    // Ceinture de l'orbe lui-même, à peine gonflée.
+    expect(RING.radius).toBeGreaterThan(ORB.radius);
+    expect(RING.radius).toBeLessThan(ORB.radius * 1.03);
+    // Ondulation douce, périodique sur le tour (nombre entier d'ondulations), d'amplitude RING.wave.
+    expect(Number.isInteger(RING.waveFreq)).toBe(true);
+    expect(waveLift(0.7 + TAU)).toBeCloseTo(waveLift(0.7), 12);
+    let max = 0;
+    for (let k = 0; k < 360; k++) max = Math.max(max, Math.abs(waveLift((k / 360) * TAU)));
+    expect(max).toBeCloseTo(RING.wave, 3);
+    expect(RING.wave).toBeLessThan(RING.radius * 0.05);
+    // Un point écarté de la ligne médiane reste sur la sphère de rayon `radial` : la ceinture épouse la courbure.
+    for (const s of [0, 1.1, 2.5, 4.2]) {
+      for (const offset of [-0.2, 0, 0.15]) {
+        const p = ringPoint(s, 3, offset);
+        expect(Math.hypot(...p)).toBeCloseTo(3, 9);
+        expect(across(p)).toBeCloseTo(offset, 9);
+        expect(abscissa(p)).toBeCloseTo(s, 9);
+      }
+    }
   });
 
   it('tire l’orbe, le halo et la bande de décor de façon reproductible', () => {
@@ -239,11 +272,15 @@ describe('disposition en anneau', () => {
     const band = bandPoints(2000, mulberry32(5));
     expect(Array.from(band.positions)).toEqual(Array.from(bandPoints(2000, mulberry32(5)).positions));
     let around = 0;
+    let onLine = 0;
     for (let i = 0; i < 2000; i++) {
-      const p = band.positions.subarray(i * 3, i * 3 + 3);
+      const p = Array.from(band.positions.subarray(i * 3, i * 3 + 3));
       if (Math.abs(Math.hypot(p[0], p[1], p[2]) - RING.radius) < RING.decorSpread * 2) around++;
+      // Autour de la ligne médiane ondulée (le shader garde l'ondulation quand les grains coulent).
+      if (Math.abs(across(p)) < RING.decorLift * 2) onLine++;
     }
     expect(around / 2000).toBeGreaterThan(0.9);
+    expect(onLine / 2000).toBeGreaterThan(0.9);
   });
 });
 

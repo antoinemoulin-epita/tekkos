@@ -1,21 +1,26 @@
 /**
- * Galaxie (THE_PLAN §3.1, §4.6) : un seul héros, un grand orbe de particules fines que traverse une bande de
- * lumière inclinée, l'anneau des documents. Un seul `Points`, donc un seul appel de dessin.
+ * Galaxie (THE_PLAN §3.1, §4.6) : un seul héros, un grand orbe de particules fines que parcourt une ceinture
+ * de lumière inclinée, l'anneau des documents. Un seul `Points`, donc un seul appel de dessin.
  *
- * - Orbe : coquille fine de dizaines de milliers de grains (décor). Éclairage directionnel par grain (lumière
- *   unique de world/light.js, venue du haut à gauche et un peu de face) : côté éclairé crème puis or, ambre
- *   et orange vers le terminateur, côté ombre presque noir ; la face arrière est presque éteinte (l'orbe
- *   paraît plein), la silhouette éclairée est nette et dense (rehaut de bord), la face avant reste légère.
- * - Anneau (world/layout.js) : chaque document occupe un segment, ses étoiles (une par passage) le suivent
- *   dans l'ordre du texte. Les étoiles sont un peu plus brillantes que le décor et gardent une légère teinte
- *   de type (pdf ambre, docx violet, txt turquoise). Des grains de décor neutres et chauds donnent à la bande
- *   la matière d'un courant ; ils glissent lentement le long de l'anneau.
+ * - Orbe : coquille très fine de dizaines de milliers de grains (décor). Éclairage directionnel par grain
+ *   (lumière unique de world/light.js, venue du haut à gauche et un peu de face) : liseré crème dense et fin
+ *   sur le bord éclairé, du haut jusqu'en bas à gauche, face éclairée or, ambre et orange vers le terminateur
+ *   (franc), côté ombre noir à part quelques braises ; la face arrière est presque éteinte (l'orbe paraît
+ *   plein), la face avant reste légère.
+ * - Anneau (world/layout.js) : une grande ceinture de la sphère elle-même, posée sur sa surface (à peine
+ *   gonflée), qui ondule doucement ; vue de l'accueil, un courant en diagonale qui passe devant le prisme par
+ *   le bas puis derrière lui par le haut (moitié arrière plus sombre). Chaque document occupe un segment, ses
+ *   étoiles (une par passage) le suivent dans l'ordre du texte. Les étoiles sont un peu plus brillantes que le
+ *   décor et gardent une légère teinte de type (pdf ambre, docx violet, txt turquoise). Des grains de décor
+ *   neutres et chauds, plus brillants et plus épars que ceux de l'orbe, donnent à la ceinture la matière d'un
+ *   courant ; ils glissent lentement le long de l'anneau en suivant son ondulation.
  * - Halo : quelques milliers de grains clairsemés autour de l'orbe, très faibles, qui respirent lentement.
- * - Profondeur : ce qui passe derrière l'orbe (moitié arrière de l'anneau, halo) est voilé par lui.
+ * - Profondeur : ce qui passe derrière l'orbe (moitié arrière de la ceinture, halo) est voilé par lui.
  * - Rotation lente de l'ensemble autour de l'axe de l'anneau (immobile en mouvement réduit). Pointeur : les
  *   grains de décor proches s'écartent puis reviennent (ressort ; rien en mouvement réduit ni en basse).
- * Règle « tout ce qui est montré est vrai » : orbe, bande et halo restent dans la rampe chaude neutre, jamais
- * colorés par le type, jamais comptés ; le nombre d'étoiles teintées est exactement le nombre de passages.
+ * Règle « tout ce qui est montré est vrai » : orbe, ceinture de décor et halo restent dans la rampe chaude
+ * neutre, jamais colorés par le type, jamais comptés ; le nombre d'étoiles teintées est exactement le nombre de
+ * passages.
  * - Entrée : reveal() fait converger les points vers leur place (World l'appelle à la création).
  *
  * Mélange additif, depthWrite faux ; le matériau reste rangé parmi les objets opaques (WebGLState applique le
@@ -66,7 +71,10 @@ import {
   layoutRing,
   ORB,
   orbPoints,
+  RING,
   RING_NORMAL,
+  RING_X,
+  RING_Z,
 } from '../world/layout.js';
 import { DIM_COLOR, lightToWorld, warmRampColors } from '../world/light.js';
 import { PALETTE } from '../world/palette.js';
@@ -75,9 +83,9 @@ import { PointerSpring } from './pointer-spring.js';
 import { easeInOutCubic, easeOutCubic, Ramp } from './ramp.js';
 
 /** Grains de l'orbe héros par niveau. */
-export const ORB_COUNT = Object.freeze({ ultra: 78000, haute: 52000, basse: 20000, repli: 0 });
-/** Grains de décor de la bande (courant de particules) par niveau. */
-export const BAND_COUNT = Object.freeze({ ultra: 8000, haute: 5500, basse: 2200, repli: 0 });
+export const ORB_COUNT = Object.freeze({ ultra: 100000, haute: 68000, basse: 24000, repli: 0 });
+/** Grains de décor de la ceinture (courant de particules, plus épars que l'orbe) par niveau. */
+export const BAND_COUNT = Object.freeze({ ultra: 6000, haute: 4000, basse: 1600, repli: 0 });
 /** Grains du halo par niveau. */
 export const HALO_COUNT = Object.freeze({ ultra: 6000, haute: 4000, basse: 1600, repli: 0 });
 const STAR_CAP = Object.freeze({ ultra: 20000, haute: 20000, basse: 8000, repli: 0 });
@@ -92,9 +100,9 @@ const LOOK = Object.freeze({
 });
 /** Diamètres de base (pixels CSS, à la profondeur de référence). */
 const SIZE_STAR = 2.1;
-const SIZE_BAND = 1.35;
+const SIZE_BAND = 1.7;
 const SIZE_HALO = 1.0;
-const SIZE_ORB = 1.0;
+const SIZE_ORB = 0.85;
 /** Profondeur où les diamètres valent leur valeur de base (stations : la scène à ~16 unités). */
 const REF_DEPTH = 16;
 /** Codes de nature des points (attribut aKind du shader). */
@@ -200,6 +208,10 @@ export class Galaxy {
         uRelayout: { value: 1 },
         uOrbRadius: { value: ORB.radius },
         uRingAxis: { value: new Vector3().fromArray(RING_NORMAL) },
+        uRingX: { value: new Vector3().fromArray(RING_X) },
+        uRingZ: { value: new Vector3().fromArray(RING_Z) },
+        // Ondulation de la ceinture (layout.js, waveLift) : amplitude, ondulations par tour, phase.
+        uWave: { value: new Vector3(RING.wave, RING.waveFreq, RING.wavePhase) },
         uLightDir: { value: lightToWorld(null, new Vector3()) },
         uRamp: { value: warmRampColors() },
         uPointer: { value: new Vector3(0, 0, -1e4) },

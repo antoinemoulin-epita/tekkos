@@ -5,7 +5,9 @@
  *
  * - La forme naît de la densité : les grains se serrent autour des arêtes et s'éclaircissent vers l'intérieur
  *   des faces (prism-sampling.js) ; chaque grain reste faible, aucun trait continu. Le prisme est au centre
- *   de l'orbe héros de la galaxie, plus petit (PRISM_SCALE) et plus lumineux que lui.
+ *   de l'orbe héros de la galaxie, plus petit (PRISM_SCALE) : la ceinture des documents passe devant lui par
+ *   le bas et derrière lui par le haut, et son éclat reste sous celui du liseré de l'orbe, ce qui le place à
+ *   l'intérieur.
  * - Éclairage : la lumière directionnelle commune (world/light.js, du haut à gauche et un peu de face) et la
  *   rampe chaude : côté éclairé crème et or, côté ombre ambre et orange profond ; le prisme garde une part de
  *   lumière propre dans l'ombre. Face arrière plus sombre ; quelques grains épars de la silhouette prennent une
@@ -78,15 +80,15 @@ const SPIN_RATE = Object.freeze({ idle: 0, thinking: 0.35, answer: 0.06, alert: 
 /** Grains par niveau (surface, arêtes, faisceau et suspension compris). */
 export const PARTICLE_COUNT = Object.freeze({ ultra: 38000, haute: 26000, basse: 10000 });
 /** Échelle du prisme dans l'orbe héros (la forme de prism-sampling.js fait environ 1,9 sur 2,6). */
-export const PRISM_SCALE = 0.68;
+export const PRISM_SCALE = 0.62;
 /**
  * Apparence par niveau : diamètre de base (pixels CSS) et éclat par grain. Moins de grains en basse : chacun
  * porte plus de lumière ; la basse rend sans post-traitement (mélange dans l'espace sRGB, plus lumineux).
  */
 const LOOK = Object.freeze({
-  ultra: { size: 1.25, gain: 0.58 },
-  haute: { size: 1.35, gain: 0.72 },
-  basse: { size: 1.5, gain: 1.1 },
+  ultra: { size: 1.25, gain: 0.48 },
+  haute: { size: 1.35, gain: 0.6 },
+  basse: { size: 1.5, gain: 0.95 },
 });
 /** Faisceau et grains en suspension : blanc chaud doré. Part d'éclat gardée côté ombre (lumière propre). */
 const BEAM_COLOR = '#ffdcae';

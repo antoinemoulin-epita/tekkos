@@ -81,7 +81,7 @@ export function build(ctx) {
   const shatterTo = variant.reduced ? REDUCED_SHATTER : 1;
   // Pose de la question (comme M5 et M7) : les éclats écartés restent dans l'image.
   const rig = world.cameraRig;
-  const wide = questionPose(stationPose(rig), variant.mobile ? 2.3 : 1.9);
+  const wide = questionPose(stationPose(rig), variant.mobile ? 1.7 : 1.35);
   const startPose = capturePose(rig);
   const moveCamera = startPose.position.distanceToSquared(wide.position) > 1e-6;
   const glitchTo = variant.reduced ? GLITCH_REDUCED : GLITCH;

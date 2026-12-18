@@ -150,7 +150,7 @@ function setupBefore(world, id, fixtures) {
   if (id === 'm08') {
     const wide = questionPose(
       stationPose(world.cameraRig),
-      window.innerWidth <= MOBILE_MAX_WIDTH ? 2.3 : 1.9,
+      window.innerWidth <= MOBILE_MAX_WIDTH ? 1.7 : 1.35,
     );
     world.cameraRig.pose(wide.position, wide.target, { immediate: true, frameX: wide.frameX });
   }
